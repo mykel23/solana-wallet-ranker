@@ -2,7 +2,8 @@
 # Runs by itself when the bot's code changes, once a day as a safety net, or by
 # hand: Actions tab -> "Deploy Telegram bot" -> "Run workflow".
 # Needs GitHub secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID
-# (plus TELEGRAM_BOT_TOKEN). If they're missing it skips without failing.
+# (plus TELEGRAM_BOT_TOKEN). The account ID is looked up if not saved.
+# If the token is missing it skips without failing.
 name: Deploy Telegram bot
 
 on:
@@ -39,7 +40,7 @@ jobs:
       - name: Check what's needed
         id: check
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$TELEGRAM_BOT_TOKEN" ]; then
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$TELEGRAM_BOT_TOKEN" ]; then
             echo "::notice::Cloudflare secrets not saved yet, so the menu bot isn't deployed. Alerts still arrive in Telegram."
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -47,6 +48,14 @@ jobs:
           if [ "${{ github.event_name }}" = "schedule" ] && [[ "$hook" == *"/telegram" ]]; then
             echo "::notice::Menu bot already connected. Nothing to do."
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            # Account ID secret not saved: ask Cloudflare which account the token belongs to.
+            acct=$(curl -s -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+                   "https://api.cloudflare.com/client/v4/accounts?per_page=5" | jq -r '.result[0].id // ""')
+            [ -n "$acct" ] || { echo "::error::Couldn't find the Cloudflare account for this token. Save CLOUDFLARE_ACCOUNT_ID as a secret."; exit 1; }
+            echo "::add-mask::$acct"
+            echo "CLOUDFLARE_ACCOUNT_ID=$acct" >> "$GITHUB_ENV"
           fi
           echo "go=true" >> "$GITHUB_OUTPUT"
 

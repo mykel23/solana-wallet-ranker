@@ -30,6 +30,18 @@ jobs:
           path: state
           key: state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: state-
+      - name: Which keys GitHub can see (names only, never values)
+        env:
+          S_HELIUS: ${{ secrets.HELIUS_API_KEY != '' }}
+          S_TG: ${{ secrets.TELEGRAM_BOT_TOKEN != '' }}
+          S_CF: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          S_CFA: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+          V_HELIUS: ${{ vars.HELIUS_API_KEY != '' }}
+          V_TG: ${{ vars.TELEGRAM_BOT_TOKEN != '' }}
+          V_CF: ${{ vars.CLOUDFLARE_API_TOKEN != '' }}
+        run: |
+          echo "secret HELIUS_API_KEY=$S_HELIUS TELEGRAM_BOT_TOKEN=$S_TG CLOUDFLARE_API_TOKEN=$S_CF CLOUDFLARE_ACCOUNT_ID=$S_CFA"
+          echo "saved as variable instead: HELIUS_API_KEY=$V_HELIUS TELEGRAM_BOT_TOKEN=$V_TG CLOUDFLARE_API_TOKEN=$V_CF"
       - name: Send test alert
         env:
           HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
