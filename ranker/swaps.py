@@ -130,3 +130,45 @@ def parse_swap(tx: dict, wallet: str | None = None, mint: str | None = None) -> 
     vault = _vault(meta, keys, wallet, m, d) if side in ("buy", "sell") else ""
     return Swap(signature=sig, slot=int(tx.get("slot") or 0), ts=int(tx.get("blockTime") or 0),
                 wallet=wallet, mint=m, side=side, tokens=abs(d), sol=abs(sol), vault=vault)
+
+
+def pool_price(tx: dict, vault: str, mint: str) -> tuple[str, float] | None:
+    """Price paid in this transaction, measured on the pool's side.
+
+    Returns ("buy" or "sell", SOL per token) or None. Using the pool's own
+    balances leaves out the trader's fees, tips and account rent, which can
+    swamp the price of a small trade.
+    """
+    meta = tx.get("meta") or {}
+    if meta.get("err") is not None:
+        return None
+    keys = _account_keys(tx)
+    if vault not in keys:
+        return None
+    vi = keys.index(vault)
+    owner, dt = None, 0.0
+    for sign, field in ((-1, "preTokenBalances"), (1, "postTokenBalances")):
+        for b in meta.get(field) or []:
+            if b.get("accountIndex") == vi and b.get("mint") == mint:
+                owner = b.get("owner") or owner
+                dt += sign * float((b.get("uiTokenAmount") or {}).get("uiAmount") or 0.0)
+    if not owner or dt == 0:
+        return None
+    # The pool's SOL side: a wrapped-SOL account it owns, or SOL held directly
+    # (pump.fun's bonding curve).
+    dsol = 0.0
+    found = False
+    for sign, field in ((-1, "preTokenBalances"), (1, "postTokenBalances")):
+        for b in meta.get(field) or []:
+            if b.get("owner") == owner and b.get("mint") == WSOL:
+                dsol += sign * float((b.get("uiTokenAmount") or {}).get("uiAmount") or 0.0)
+                found = True
+    if not found and owner in keys:
+        oi = keys.index(owner)
+        pre, post = meta.get("preBalances") or [], meta.get("postBalances") or []
+        if oi < len(pre) and oi < len(post):
+            dsol = (post[oi] - pre[oi]) / LAMPORTS
+    if dsol == 0 or (dsol > 0) == (dt > 0):
+        return None                    # not a plain swap against this pool
+    side = "buy" if dt < 0 else "sell"  # pool gave tokens away = someone bought
+    return side, abs(dsol) / abs(dt)

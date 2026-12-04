@@ -42,7 +42,8 @@ def test_simulate_fees_and_cash():
               {"week": T0, "opened_ts": T0 + 20, "exit_ts": T0 + 200, "entry": 1.0, "exit": 0.0}]
     r = backtest.simulate(trades, 50, sol_usd, [T0])
     assert r["bet_usd"] == 5 and r["trades_taken"] == 2
-    win = 5 * (2 * (1 - config.COPY_SLIPPAGE - 5 / 20000) / (1 + config.COPY_SLIPPAGE + 5 / 20000)) - fee
+    c = config.COPY_SLIPPAGE + config.COPY_DEX_FEE + 5 / 20000
+    win = 5 * (2 * (1 - c) / (1 + c)) - fee
     assert abs(r["end_usd"] - (50 - 10 + win)) < 0.02
     assert abs(r["fees_usd"] - 2 * fee) < 0.01
     assert r["worst_week_usd"] == r["weekly"][0]

@@ -63,6 +63,7 @@ COPY_WALLETS_PER_RUN = 15             # how many wallets get the check each run 
 COPY_MIN_PRICED_TRADES = 5            # need at least this many priced trades to judge
 COPY_MIN_AVG_RETURN = 0.03            # copying must average at least +3% a trade, after costs
 COPY_SLIPPAGE = 0.01                  # extra 1% worse price each side (you're one more buyer/seller)
+COPY_DEX_FEE = 0.01                   # DEX / launchpad trading fee, each side (pump.fun ~1%, AMMs 0.25-1%)
 COPY_FIXED_FEE_SOL = 0.0012           # per swap: network + priority fee + tip, paid in and out
 COPY_CHECK_BET_SOL = 0.25             # bet size used for the copy check's fee maths
 COPY_MAX_PRICE_WAIT_SECONDS = 600     # no trade within 10 min after the delay = can't price it

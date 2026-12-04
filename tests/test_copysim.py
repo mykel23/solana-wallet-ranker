@@ -42,9 +42,10 @@ def test_price_after_gives_up_when_too_late():
 
 
 def test_copy_return_costs():
-    # price doubles: 2*(0.99/1.01) - 1 = +96%, minus fixed fees on a 0.25 SOL bet
+    # price doubles: 2*(1-c)/(1+c) - 1, minus fixed fees on a 0.25 SOL bet
+    c = config.COPY_SLIPPAGE + config.COPY_DEX_FEE
     r = copy_return(1.0, 2.0, 0.25)
-    assert abs(r - (2 * 0.99 / 1.01 - 1 - 2 * config.COPY_FIXED_FEE_SOL / 0.25)) < 1e-9
+    assert abs(r - (2 * (1 - c) / (1 + c) - 1 - 2 * config.COPY_FIXED_FEE_SOL / 0.25)) < 1e-9
     assert copy_return(1.0, 1.0, 0.25) < 0      # flat trade loses money once you copy it
 
 
@@ -60,3 +61,12 @@ def test_copy_check_end_to_end():
     res = copy_check(h, sc)
     assert res["priced"] == 1 and res["avg_return"] > 1.0
     assert sc["trades"][0]["copy_return"] == res["avg_return"]
+
+
+def test_pool_price_ignores_trader_fees():
+    from ranker.swaps import pool_price
+    t = tx("Small", M, 0, 1000, -0.5)          # wallet paid 0.5 SOL incl. fees
+    # make the wallet's own SOL change bigger (fees + rent): pool price must not change
+    t["meta"]["postBalances"][0] -= int(0.003 * 1_000_000_000)
+    side, price = pool_price(t, "Pool111", M)
+    assert side == "buy" and abs(price - 0.0005) < 1e-12

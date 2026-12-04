@@ -17,7 +17,7 @@ import time
 from . import config, state
 from .gecko import Runner, find_runners
 from .helius import BudgetExceeded, Helius, HeliusError
-from .copysim import copy_check
+from .copysim import COPY_VERSION, copy_check
 from .scoring import finalize, prelim_rank, score_wallet
 from .swaps import parse_swap, signer
 
@@ -68,6 +68,10 @@ def prune(st: dict, now: float) -> None:
             del st["sightings"][w]
     # (records from before the copy-profit upgrade lack "steady_score": score them again)
     st["analysed"] = {w: v for w, v in st["analysed"].items() if v["ts"] >= cutoff and "steady_score" in v}
+    for sc in st["analysed"].values():
+        if sc.get("copy") and sc["copy"].get("v") != COPY_VERSION:
+            sc["copy"] = None                  # priced the old way: check again
+            finalize(sc)
     st["tokens_done"] = {m: ts for m, ts in st["tokens_done"].items() if ts >= cutoff}
 
 

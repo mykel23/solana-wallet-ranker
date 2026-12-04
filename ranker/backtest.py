@@ -79,7 +79,7 @@ class CachedPrices:
         self.data = state.load(PRICES_FILE)
 
     def get(self, vault, mint, ts, side, exclude):
-        key = f"{vault}|{ts}|{side}|{config.COPY_DELAY_SECONDS}"
+        key = f"{vault}|{ts}|{side}|{config.COPY_DELAY_SECONDS}|pool"
         if key not in self.data:
             self.data[key] = price_after(self.helius, vault, mint, ts, side, exclude)
         return self.data[key]
@@ -128,7 +128,7 @@ def week_trades(swaps: list[Swap], week_start: int, now: int) -> list[dict]:
 
 
 def gross_return(entry: float, exit_: float, extra_slip: float) -> float:
-    slip = config.COPY_SLIPPAGE + extra_slip
+    slip = config.COPY_SLIPPAGE + config.COPY_DEX_FEE + extra_slip
     return min(MAX_RETURN, (exit_ * (1 - slip)) / (entry * (1 + slip)) - 1)
 
 
