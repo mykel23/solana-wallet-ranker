@@ -40,7 +40,7 @@ def mask(value) -> None:
 
 class Telegram:
     def __init__(self, token: str | None = None, session: requests.Session | None = None):
-        self.token = token or os.environ.get("TELEGRAM_BOT_TOKEN", "")
+        self.token = (token or os.environ.get("TELEGRAM_BOT_TOKEN", "")).strip()
         if not self.token:
             raise TelegramError("TELEGRAM_BOT_TOKEN is not set")
         self.session = session or requests.Session()

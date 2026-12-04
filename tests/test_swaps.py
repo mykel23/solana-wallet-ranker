@@ -36,3 +36,9 @@ def test_other_wallet_in_same_tx():
 
 def test_mint_filter():
     assert parse_swap(tx(W, M, 0, 1000, -0.5), mint="SomethingElse") is None
+
+
+def test_helius_key_from_pasted_url():
+    from ranker.helius import clean_key
+    assert clean_key(" abc-123 ") == "abc-123"
+    assert clean_key("https://mainnet.helius-rpc.com/?api-key=abc-123") == "abc-123"

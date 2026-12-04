@@ -44,7 +44,8 @@ jobs:
             echo "::notice::Cloudflare secrets not saved yet, so the menu bot isn't deployed. Alerts still arrive in Telegram."
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          hook=$(curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getWebhookInfo" | jq -r '.result.url // ""')
+          tg=$(printf '%s' "$TELEGRAM_BOT_TOKEN" | tr -d '[:space:]')
+          hook=$(curl -s "https://api.telegram.org/bot${tg}/getWebhookInfo" | jq -r '.result.url // ""')
           if [ "${{ github.event_name }}" = "schedule" ] && [[ "$hook" == *"/telegram" ]]; then
             echo "::notice::Menu bot already connected. Nothing to do."
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
@@ -92,7 +93,7 @@ jobs:
         working-directory: worker
         run: |
           npx wrangler deploy
-          printf '%s' "$TELEGRAM_BOT_TOKEN" | npx wrangler secret put TELEGRAM_BOT_TOKEN
+          printf '%s' "$TELEGRAM_BOT_TOKEN" | tr -d '[:space:]' | npx wrangler secret put TELEGRAM_BOT_TOKEN
 
       - name: Find the bot's address
         if: steps.check.outputs.go == 'true'

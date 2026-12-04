@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import time
 
 import requests
@@ -13,6 +14,13 @@ import requests
 from . import config
 
 log = logging.getLogger(__name__)
+
+
+def clean_key(raw: str) -> str:
+    """Accept the bare key, or a whole Helius URL pasted by mistake."""
+    raw = (raw or "").strip()
+    m = re.search(r"api[-_]key=([A-Za-z0-9-]+)", raw)
+    return m.group(1) if m else raw
 
 
 class BudgetExceeded(RuntimeError):
@@ -26,7 +34,7 @@ class HeliusError(RuntimeError):
 class Helius:
     def __init__(self, api_key: str | None = None, max_credits: int = config.MAX_CREDITS_PER_RUN,
                  session: requests.Session | None = None):
-        self.api_key = api_key or os.environ.get("HELIUS_API_KEY", "")
+        self.api_key = clean_key(api_key or os.environ.get("HELIUS_API_KEY", ""))
         if not self.api_key:
             raise HeliusError("HELIUS_API_KEY is not set")
         self.session = session or requests.Session()
@@ -56,7 +64,11 @@ class Helius:
             if r.status_code == 429 or r.status_code >= 500:
                 time.sleep(2 ** attempt)
                 continue
-            data = r.json()
+            try:
+                data = r.json()
+            except ValueError:
+                hint = " (the Helius key looks wrong)" if r.status_code in (401, 403) else ""
+                raise HeliusError(f"{method}: HTTP {r.status_code}{hint}") from None
             if "error" in data:
                 raise HeliusError(f"{method}: {data['error'].get('message', data['error'])}")
             self.credits_used += credits
