@@ -567,8 +567,9 @@ async def watch_trades(sniper: PaperSniper, end: float) -> None:
                     for t in parse_trade_logs(value.get("logs") or []):
                         sniper.on_message(t, now)
         except Exception as exc:  # noqa: BLE001
+            sniper.stats["trade_feed_drops"] = sniper.stats.get("trade_feed_drops", 0) + 1
             log.warning("trade feed dropped (%s), reconnecting", type(exc).__name__)
-            await asyncio.sleep(3)
+            await asyncio.sleep(0.5)
 
 
 async def watch_graduated(sniper: PaperSniper, end: float) -> None:
@@ -682,7 +683,9 @@ def report(summary: dict, totals: dict, minutes: float) -> str:
         lines.append(f"Top reasons the checks said no: {top}.")
     if st["graduated_no_price"]:
         lines.append(f"{st['graduated_no_price']} graduated coins had no price feed, so they were skipped.")
-    lines += ["", "<i>Fake money only. Includes pump.fun fees, network fees and 1% slippage each way.</i>"]
+    if st.get("trade_feed_drops"):
+        lines.append(f"The free price feed dropped {st['trade_feed_drops']} times (reconnected within ~1s each time).")
+    lines += ["", "<i>Fake money only. Buys land 1.5s and sells 2s after the signal, with pump.fun fees, network fees and 1% slippage each way.</i>"]
     return "\n".join(lines)
 
 
