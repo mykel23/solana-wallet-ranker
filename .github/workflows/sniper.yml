@@ -12,6 +12,10 @@ on:
       minutes:
         description: "Minutes to watch"
         default: "60"
+      quiet:
+        description: "Don't send to Telegram (for check runs)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -48,6 +52,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           SNIPER_WATCH_MINUTES: ${{ inputs.minutes || '60' }}
           SNIPER_LAST_DAY: "2026-12-11"
+          SNIPER_QUIET: ${{ inputs.quiet && '1' || '' }}
         run: python -m ranker.sniper
       - uses: actions/cache/save@v4
         if: always()

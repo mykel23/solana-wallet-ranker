@@ -402,6 +402,10 @@ class PaperSniper:
         pos.closed = now
         self.open.remove(pos)
         self.closed.append(pos)
+        if pos.rule == "2x":
+            log.info("%s %s %s: in %.3g out %.3g SOL/token after %.0fs (%s) pnl %+.4f SOL",
+                     pos.strategy, pos.symbol, pos.mint[:6], pos.entry_price, exit_price,
+                     now - pos.opened, pos.exit_reason, pos.pnl_sol)
 
     def close_all(self, now: float) -> None:
         for pos in list(self.open):
@@ -691,7 +695,7 @@ def main() -> int:
     if WATCH_MINUTES < 30:
         text = "🔧 <b>Short check run</b> (not counted in the week's totals)\n" + text
     print(text)
-    if os.environ.get("TELEGRAM_BOT_TOKEN"):
+    if os.environ.get("TELEGRAM_BOT_TOKEN") and not os.environ.get("SNIPER_QUIET"):
         from .notify import deliver_text
         from .telegram import TelegramError
         try:
