@@ -171,6 +171,7 @@ export function walletScreen(latest: Latest | null, wallet: string, now?: number
     `Typical hold: ${duration(w.median_hold_s)}  ·  Runners bought early: ${w.runner_hits}`,
     `Last trade: ${ago(w.last_trade_ts, now)}`,
   ];
+  if (w.source && w.source !== "runner") lines.push(`Found via: ${sourceName(w.source)}`);
   const trades = (w.trades ?? []).slice(-5).reverse();
   if (trades.length) {
     lines.push("", "<b>Recent closed trades</b>");
@@ -180,6 +181,16 @@ export function walletScreen(latest: Latest | null, wallet: string, now?: number
     }
   }
   return { text: lines.join("\n"), buttons: [walletLinks(wallet), [{ text: "‹ Back to top", callback_data: "top" }]] };
+}
+
+const SOURCE_NAMES: Record<string, string> = {
+  runner: "bought a runner early",
+  solanatracker: "Solana Tracker top traders",
+  gmgn: "GMGN smart money",
+};
+
+export function sourceName(source: string): string {
+  return source.split("+").map((s) => SOURCE_NAMES[s] ?? s).join(" + ");
 }
 
 export function statusScreen(latest: Latest | null, now?: number): Screen {

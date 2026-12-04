@@ -39,6 +39,7 @@ export interface WalletScore {
   consistency: number;
   active_days: number;
   runner_hits: number;
+  source?: string; // "runner", "solanatracker", "gmgn", or several joined with "+"
   copy: CopyCheck | null;
   last_trade_ts: number;
   trades: Trade[];

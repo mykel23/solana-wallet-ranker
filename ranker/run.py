@@ -14,7 +14,7 @@ import os
 import sys
 import time
 
-from . import config, state
+from . import config, seeds, state
 from .gecko import Runner, find_runners
 from .helius import BudgetExceeded, Helius, HeliusError
 from .copysim import COPY_VERSION, copy_check
@@ -80,6 +80,17 @@ def hits(st: dict, wallet: str) -> tuple[int, int]:
     return sum(1 for v in seen if not v["insider"]), sum(1 for v in seen if v["insider"])
 
 
+def source_of(st: dict, wallet: str) -> str:
+    """Where a wallet came from: "runner" (bought a runner early) and/or a seed list."""
+    parts = []
+    if hits(st, wallet)[0]:
+        parts.append("runner")
+    seed = st.get("seeds", {}).get(wallet)
+    if seed:
+        parts.append(seed["source"])
+    return "+".join(parts) or "runner"
+
+
 def pick_candidates(st: dict, now: float, limit: int) -> list[str]:
     fresh = now - config.REANALYSE_AFTER_HOURS * 3600
     ranked = []
@@ -128,8 +139,14 @@ def run(dry_run: bool = False, max_tokens: int | None = None, max_wallets: int |
                      sum(b["insider"] for b in buyers))
 
         limit = config.MAX_WALLETS_ANALYSED_PER_RUN if max_wallets is None else max_wallets
+        seeds_added = seeds.refresh(st, now, warnings)
+        if seeds_added:
+            log.info("seed lists: %d new wallets suggested", seeds_added)
+        seeded = seeds.pick(st, now, min(config.SEED_WALLETS_PER_RUN, limit))
+        # seeded wallets first (at most SEED_WALLETS_PER_RUN), then early buyers of runners
+        candidates = seeded + [w for w in pick_candidates(st, now, limit) if w not in seeded][:limit - len(seeded)]
         copy_reserve = config.COPY_WALLETS_PER_RUN * 2 * config.COPY_TRADES_CHECKED * 10
-        for w in pick_candidates(st, now, limit):
+        for w in candidates:
             if helius.credits_used > helius.max_credits - copy_reserve:
                 warnings.append("wallet scoring paused to leave credits for copy checks")
                 break
@@ -140,6 +157,7 @@ def run(dry_run: bool = False, max_tokens: int | None = None, max_wallets: int |
             sc = score_wallet(w, swaps, runner_hits=clean, insider_hits=insider).to_dict()
             sc["trades"] = sc["trades"][-30:]
             sc["ts"] = now
+            sc["source"] = source_of(st, w)
             st["analysed"][w] = sc
             analysed_now += 1
 
@@ -178,6 +196,7 @@ def run(dry_run: bool = False, max_tokens: int | None = None, max_wallets: int |
         "runners": [r.to_dict() for r in runners],
         "wallets_analysed": analysed_now,
         "wallets_tracked": len(st["sightings"]),
+        "seed_wallets": len(st.get("seeds", {})),
         "passing": len(passing),
         "steady_count": len(steady),
         "copy_checked": copied_now,
@@ -214,6 +233,7 @@ def summary(latest: dict) -> None:
     """Counts only (no wallet addresses) for the GitHub run page."""
     text = (f"### Wallet ranker run\n"
             f"- Runner tokens: {len(latest['runners'])}\n"
+            f"- Wallets suggested by top-trader lists: {latest.get('seed_wallets', 0)}\n"
             f"- Wallets scored this run: {latest['wallets_analysed']}\n"
             f"- Copy checks done this run: {latest['copy_checked']} ({latest['copy_pending']} waiting)\n"
             f"- Top wallets: {latest['passing']} · Steady traders: {latest['steady_count']}\n"

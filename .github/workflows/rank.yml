@@ -39,6 +39,9 @@ jobs:
           HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY || secrets.HELIUS }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.TELEGRAM_BOT }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # Optional top-trader lists that suggest extra wallets (ranker/seeds.py)
+          SOLANATRACKER_API_KEY: ${{ secrets.SOLANATRACKER_API_KEY || secrets.SOLANATRACKER }}
+          GMGN_API_KEY: ${{ secrets.GMGN_API_KEY || secrets.GMGN }}
         run: python -m ranker.run
 
       - uses: actions/cache/save@v4

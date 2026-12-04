@@ -32,6 +32,20 @@ MAX_WALLETS_ANALYSED_PER_RUN = 100
 REANALYSE_AFTER_HOURS = 24            # reuse a wallet's score for this long
 STATE_KEEP_DAYS = 14                  # forget early-buyer sightings older than this
 
+# ------------------------------------------------------------- seed lists
+# Extra wallets suggested by public top-trader lists (ranker/seeds.py). Used
+# only when SOLANATRACKER_API_KEY and/or GMGN_API_KEY are saved as secrets.
+# Seeded wallets get exactly the same checks as every other wallet.
+SEED_WALLETS_PER_RUN = 20             # seeded wallets scored per run (~40 credits each)
+SEED_REFRESH_HOURS = 24               # fetch the lists once a day (Solana Tracker free: 2,500 calls/month)
+SEED_KEEP_DAYS = 7                    # drop a suggestion no list has repeated for this long
+SEED_DAYS = 30                        # Solana Tracker leaderboard window (1, 7, 30 or 90)
+SEED_PER_LIST = 100
+SEED_MIN_TRADES = 30                  # skip lucky streaks
+SEED_MIN_ACTIVE_DAYS = 10             # traded on at least 10 of the 30 days
+SEED_MAX_SINGLE_TOKEN_PCT = 30        # no more than 30% of profit from one coin
+SEED_MIN_WIN_RATE_PCT = 50
+
 # ------------------------------------------------------------------ scoring
 MIN_CLOSED_TRADES = 5                 # fewer than this = not enough evidence
 MIN_WIN_RATE = 0.50

@@ -40,6 +40,10 @@ secrets there).
 
 ## Data sources and budgets
 - GeckoTerminal keyless API: ~10 calls/min.
+- Optional seed lists (`seeds.py`): Solana Tracker top-traders leaderboard
+  (secret SOLANATRACKER_API_KEY or SOLANATRACKER; free plan 2,500 calls/month)
+  and GMGN smart money/KOL trades (GMGN_API_KEY or GMGN). Fetched once a day;
+  up to SEED_WALLETS_PER_RUN seeded wallets are scored per run with the same checks.
 - Helius free plan: 1M credits/month, 10 RPC req/s. Prefer
   getTransactionsForAddress (10 credits per 100 txs); falls back to
   getSignaturesForAddress + getTransaction (1 credit each). MAX_CREDITS_PER_RUN caps a run.
