@@ -32,6 +32,9 @@ from .swaps import Swap, parse_swap
 
 log = logging.getLogger("backtest")
 WEEK = 7 * 86400
+# Loose mode keeps only the "never copy this" filters, to measure what copying
+# the best-looking wallets would have done even when none pass every check.
+LOOSE_FLAGS = {"bot", "insider", "too_few_trades", "not_profitable"}
 HISTORY_DIR = "backtest/history"
 PRICES_FILE = "backtest/prices.json"
 RESULT_FILE = "backtest/result.json"
@@ -106,12 +109,12 @@ def pick_wallets(histories: dict[str, list[Swap]], week_start: int) -> list[str]
             why["no trades yet"] += 1
             continue
         sc = score_wallet(w, train)
-        bad = set(sc.flags) & HARD_FLAGS
+        bad = set(sc.flags) & (HARD_FLAGS if config.BACKTEST_STRICT else LOOSE_FLAGS)
         why.update(bad)
         if bad:
             continue
-        if sc.pnl_sol < config.MIN_PROFIT_SOL / 2:
-            why["profit under 1 SOL"] += 1
+        if sc.pnl_sol < (config.MIN_PROFIT_SOL / 2 if config.BACKTEST_STRICT else 0.0):
+            why["profit too small"] += 1
             continue
         ranked.append((sc.pnl_sol * sc.win_rate * (0.5 + sc.consistency), w))
     ranked.sort(reverse=True)
@@ -261,6 +264,9 @@ def run(send: bool = True) -> dict:
             f"Fees: about ${2 * config.COPY_FIXED_FEE_SOL * sol_usd:.2f} per round trip, so a $5 bet starts "
             f"{100 * 2 * config.COPY_FIXED_FEE_SOL * sol_usd / 5:.0f}% down.",
             "Wallet pool comes from recent runner tokens, which can flatter results a little.",
+            ("Picks had to pass every ranker check." if config.BACKTEST_STRICT else
+             "Picks were the most profitable wallets before each week that weren't bots or insiders "
+             "(not every ranker check, since too few wallets passed them all)."),
             f"Wallets were picked from their last {config.BACKTEST_LOOKBACK_DAYS} days before each week "
             "(most early buyers are only days or weeks old).",
             "Weeks with no qualifying wallets count as $0.",
