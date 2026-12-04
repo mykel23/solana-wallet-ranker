@@ -183,6 +183,10 @@ def summary(latest: dict) -> None:
             f"- Wallets scored this run: {latest['wallets_analysed']}\n"
             f"- Wallets passing all checks: {latest['passing']}\n"
             f"- Helius credits used: {latest['credits_used']} of {latest['credit_budget']}\n")
+    for i, w in enumerate(latest["top"][:5], 1):   # stats only, no addresses
+        text += (f"- #{i}: score {w['score']}, {w['closed_trades']} trades, {w['win_rate'] * 100:.0f}% wins, "
+                 f"{w['pnl_sol']:+.2f} SOL, PF {w['profit_factor']}, median hold {w['median_hold_s']:.0f}s, "
+                 f"runners {w['runner_hits']}\n")
     if latest["warnings"]:
         text += "- Notes: " + "; ".join(latest["warnings"]) + "\n"
     log.info(text.replace("### ", "").replace("\n- ", " | "))

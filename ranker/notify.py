@@ -47,6 +47,7 @@ def send_to_bot(tg: Telegram, base: str, kind: str, data: dict | None = None, ch
         reply = {}
     if reply.get("sent") is False:
         log.warning("Cloudflare bot saved the results but couldn't message you yet: %s", reply.get("reason"))
+        print("::warning::Not delivered yet: send your bot any message in Telegram so it knows your chat.")
     else:
         log.info("handed to the Cloudflare bot")
     return True
