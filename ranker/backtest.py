@@ -21,6 +21,7 @@ import logging
 import os
 import sys
 import time
+from collections import Counter
 
 from . import config, state
 from .copysim import MAX_RETURN, price_after
@@ -93,15 +94,24 @@ def pick_wallets(histories: dict[str, list[Swap]], week_start: int) -> list[str]
     """Best wallets using only trades from before week_start."""
     lo = week_start - config.BACKTEST_LOOKBACK_DAYS * 86400
     ranked = []
+    why: Counter = Counter()
     for w, swaps in histories.items():
         train = [s for s in swaps if lo <= s.ts < week_start]
         if not train:
+            why["no trades yet"] += 1
             continue
         sc = score_wallet(w, train)
-        if set(sc.flags) & HARD_FLAGS or sc.pnl_sol < config.MIN_PROFIT_SOL / 2:
+        bad = set(sc.flags) & HARD_FLAGS
+        why.update(bad)
+        if bad:
+            continue
+        if sc.pnl_sol < config.MIN_PROFIT_SOL / 2:
+            why["profit under 1 SOL"] += 1
             continue
         ranked.append((sc.pnl_sol * sc.win_rate * (0.5 + sc.consistency), w))
     ranked.sort(reverse=True)
+    log.info("  picks for %s: %d qualify; ruled out: %s", time.strftime("%Y-%m-%d", time.gmtime(week_start)),
+             len(ranked), dict(why.most_common(8)))
     return [w for _, w in ranked[:config.BACKTEST_PICKS_PER_WEEK]]
 
 
@@ -188,10 +198,14 @@ def run(send: bool = True) -> dict:
 
     pool = wallet_pool(config.BACKTEST_WALLET_POOL)
     log.info("wallet pool: %d", len(pool))
+    spans = []
     try:
         for w in pool:
             histories[w] = load_swaps(helius, w, since)
-        log.info("histories loaded, %d credits so far", helius.credits_used)
+            if histories[w]:
+                spans.append((now - histories[w][0].ts) / 86400)
+        log.info("histories loaded, %d credits so far; days of history per wallet: %s", helius.credits_used,
+                 sorted(round(x) for x in spans))
         for ws in weeks:                                        # newest week first
             picks = pick_wallets(histories, ws)
             for w in picks:
@@ -247,7 +261,7 @@ def run(send: bool = True) -> dict:
     }
     state.save(RESULT_FILE, result)
     report(result)
-    if send:
+    if send and result["trades"]:
         from .notify import deliver
         deliver("backtest", result)
     return result
