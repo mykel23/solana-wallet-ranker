@@ -66,6 +66,8 @@ def deliver(kind: str, data: dict, tg: Telegram | None = None) -> str:
         return "bot"
     if kind == "ranking":
         text, buttons = views.top_screen(data)
+    elif kind == "backtest":
+        text, buttons = backtest_message(data), []
     else:
         text, buttons = test_message(data), []
     if base:
@@ -80,6 +82,14 @@ def test_message(data: dict) -> str:
              "If you can read this, GitHub can reach your Telegram.", f"Sent {stamp}."]
     for check, ok in (data.get("checks") or {}).items():
         lines.append(f"{'✅' if ok else '❌'} {check}")
+    return "\n".join(lines)
+
+
+def backtest_message(r: dict) -> str:
+    lines = [f"🧪 <b>Backtest</b>: {r['weeks']} weeks, {r['trades']} copied trades",
+             f"Won {r['win_pct']:.0f}% · 2x+ {r['hit_2x_pct']:.0f}% · ~zero {r['near_zero_pct']:.0f}%"]
+    for b in r["balances"]:
+        lines.append(f"${b['start_usd']:,} → ${b['end_usd']:,.0f} (worst week ${b['worst_week_usd']:,.0f})")
     return "\n".join(lines)
 
 

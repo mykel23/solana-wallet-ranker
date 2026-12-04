@@ -77,7 +77,7 @@ class Helius:
 
     # ------------------------------------------------------------ history
     def transactions_for_address(self, address: str, limit: int, oldest_first: bool,
-                                 include_token_accounts: bool = False) -> list[dict]:
+                                 include_token_accounts: bool = False, since_ts: int | None = None) -> list[dict]:
         """Up to `limit` successful transactions touching `address`, parsed.
 
         Uses Helius' getTransactionsForAddress (10 credits per 100 transactions)
@@ -86,7 +86,7 @@ class Helius:
         """
         if self._gtfa_supported is not False:
             try:
-                txs = self._gtfa(address, limit, oldest_first, include_token_accounts)
+                txs = self._gtfa(address, limit, oldest_first, include_token_accounts, since_ts)
                 self._gtfa_supported = True
                 return txs
             except HeliusError as exc:
@@ -97,7 +97,28 @@ class Helius:
                     raise
         return self._fallback(address, limit, oldest_first)
 
-    def _gtfa(self, address, limit, oldest_first, include_token_accounts):
+    def transactions_after(self, address: str, ts: int, limit: int = 10) -> list[dict] | None:
+        """First few successful transactions touching `address` at or after `ts`.
+
+        Needs getTransactionsForAddress; returns None if the plan doesn't have it.
+        """
+        if self._gtfa_supported is False:
+            return None
+        opts = {"transactionDetails": "full", "sortOrder": "asc", "limit": limit,
+                "encoding": "jsonParsed", "maxSupportedTransactionVersion": 1,
+                "filters": {"status": "succeeded", "blockTime": {"gte": int(ts)}}}
+        try:
+            res = self._rpc("getTransactionsForAddress", [address, opts], credits=10)
+        except HeliusError as exc:
+            if self._gtfa_supported is None:
+                self._gtfa_supported = False
+                log.warning("getTransactionsForAddress unavailable (%s); copy check skipped", exc)
+                return None
+            raise
+        self._gtfa_supported = True
+        return (res or {}).get("data") or []
+
+    def _gtfa(self, address, limit, oldest_first, include_token_accounts, since_ts=None):
         out: list[dict] = []
         token = None
         while len(out) < limit:
@@ -112,6 +133,8 @@ class Helius:
             }
             if include_token_accounts:
                 opts["filters"]["tokenAccounts"] = "balanceChanged"
+            if since_ts:
+                opts["filters"]["blockTime"] = {"gte": int(since_ts)}
             if token:
                 opts["paginationToken"] = token
             res = self._rpc("getTransactionsForAddress", [address, opts], credits=10)

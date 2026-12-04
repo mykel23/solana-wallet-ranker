@@ -19,7 +19,14 @@ Every 6 hours GitHub runs the ranker:
    insiders, one-hit wonders (one trade is most of the profit, or under 5
    trades), bait wallets (dump within 30 seconds), and wash traders (lots of
    break-even round trips, or buying and selling in the same block).
-5. **Send the top 10 to Telegram.**
+5. **Copy check.** For the most promising wallets, price their recent trades
+   as if you'd copied them: buy 5 seconds after them and sell 5 seconds after
+   they sell, at real prices from the same pool, minus 1% slippage each way and
+   fixed fees. Copying has to average at least +3% a trade.
+6. **Two lists go to Telegram:**
+   - 🏆 **Top wallets**: best copy profit, with real profit (2+ SOL) and real bets.
+   - 🧘 **Steady traders**: 60%+ win rate, profitable on 2 of every 3 days,
+     10+ trades, still profitable to copy, any bet size.
 
 Wallets that show up across many runners rise over time, because the ranker
 remembers 14 days of early-buyer sightings between runs.
@@ -29,7 +36,9 @@ remembers 14 days of early-buyer sightings between runs.
 The bot runs on Cloudflare Workers (free), like the planner bot, so buttons
 answer instantly:
 
-- 🏆 **Top wallets**: tap a wallet for its stats and recent trades.
+- 🏆 **Top wallets** and 🧘 **Steady traders**: tap a wallet for its stats,
+  copy profit and recent trades.
+- 🧪 **Backtest**: the latest backtest in plain words.
 - 📊 **Last run**: when the ranker ran and what it found.
 - 🚀 **Runners**: the tokens studied, with DexScreener and GMGN links.
 - **Solscan / GMGN / 📋 Copy** on every wallet.
@@ -44,6 +53,7 @@ Only you can use it: the first chat to message the bot becomes its owner.
 | **Send test alert** | Sends one test message to Telegram and checks your keys. |
 | **Rank wallets** | Runs the ranker now (it also runs every 6 hours by itself). |
 | **Deploy Telegram bot** | Puts the menu bot on Cloudflare. Runs by itself. |
+| **Backtest** | Copies past picks over ~3 months, week by week, choosing wallets only from data before each week. Shows results for $50, $100, $500, $2k and $5k starts. Up to 40k credits (~4% of the month); re-runs reuse saved data. |
 
 ## Secrets (GitHub → Settings → Secrets and variables → Actions)
 

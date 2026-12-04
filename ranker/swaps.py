@@ -30,6 +30,7 @@ class Swap:
     side: str          # "buy", "sell", "transfer_in", "transfer_out"
     tokens: float      # token amount (positive)
     sol: float         # SOL paid or received (positive), fees included
+    vault: str = ""    # the pool's token account on the other side (used to price copies)
 
     def to_dict(self):
         return asdict(self)
@@ -67,6 +68,24 @@ def _token_deltas(meta: dict, wallet: str) -> dict[str, float]:
                     amt = 0.0
             totals[b["mint"]] = totals.get(b["mint"], 0.0) + sign * float(amt)
     return totals
+
+
+def _vault(meta: dict, keys: list[str], wallet: str, mint: str, wallet_delta: float) -> str:
+    """The token account (not the wallet's) whose balance of `mint` moved the
+    opposite way by the most: that's the pool's vault."""
+    moves: dict[int, float] = {}
+    for sign, field in ((-1, "preTokenBalances"), (1, "postTokenBalances")):
+        for b in meta.get(field) or []:
+            if b.get("mint") != mint or b.get("owner") == wallet:
+                continue
+            ui = b.get("uiTokenAmount") or {}
+            amt = ui.get("uiAmount") or 0.0
+            moves[b.get("accountIndex", -1)] = moves.get(b.get("accountIndex", -1), 0.0) + sign * float(amt)
+    best, best_move = "", 0.0
+    for idx, d in moves.items():
+        if d * wallet_delta < 0 and abs(d) > best_move and 0 <= idx < len(keys):
+            best, best_move = keys[idx], abs(d)
+    return best
 
 
 def parse_swap(tx: dict, wallet: str | None = None, mint: str | None = None) -> Swap | None:
@@ -108,5 +127,6 @@ def parse_swap(tx: dict, wallet: str | None = None, mint: str | None = None) -> 
     else:
         side = "transfer_out"
     sig = ((tx.get("transaction") or {}).get("signatures") or [""])[0]
+    vault = _vault(meta, keys, wallet, m, d) if side in ("buy", "sell") else ""
     return Swap(signature=sig, slot=int(tx.get("slot") or 0), ts=int(tx.get("blockTime") or 0),
-                wallet=wallet, mint=m, side=side, tokens=abs(d), sol=abs(sol))
+                wallet=wallet, mint=m, side=side, tokens=abs(d), sol=abs(sol), vault=vault)

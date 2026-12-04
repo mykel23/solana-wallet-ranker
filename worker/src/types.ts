@@ -8,16 +8,25 @@ export interface Env {
 export interface Trade {
   mint: string;
   sol_spent: number;
-  sol_received: number;
   pnl_sol: number;
-  opened_ts: number;
   closed_ts: number;
+  copy_return?: number | null;
+}
+
+export interface CopyCheck {
+  priced: number;
+  avg_return: number;
+  median_return: number;
+  win_rate: number;
+  own_avg_return: number;
 }
 
 export interface WalletScore {
   wallet: string;
   score: number;
+  steady_score: number;
   passed: boolean;
+  steady: boolean;
   flags: string[];
   closed_trades: number;
   wins: number;
@@ -28,7 +37,9 @@ export interface WalletScore {
   median_hold_s: number;
   avg_size_sol: number;
   consistency: number;
+  active_days: number;
   runner_hits: number;
+  copy: CopyCheck | null;
   last_trade_ts: number;
   trades: Trade[];
 }
@@ -48,10 +59,30 @@ export interface Latest {
   wallets_analysed: number;
   wallets_tracked?: number;
   passing: number;
+  steady_count?: number;
+  copy_checked?: number;
+  copy_pending?: number;
   credits_used: number;
   credit_budget: number;
   warnings: string[];
   top: WalletScore[];
+  steady?: WalletScore[];
+}
+
+/** Results of the backtest workflow (ranker/backtest.py). */
+export interface Backtest {
+  finished_ts: number;
+  weeks: number;
+  delay_s: number;
+  sol_usd: number;
+  wallets_used: number;
+  trades: number;
+  hit_2x_pct: number;
+  near_zero_pct: number;
+  win_pct: number;
+  avg_return: number;
+  balances: { start_usd: number; bet_usd: number; end_usd: number; weekly: number[]; worst_week_usd: number; best_week_usd: number; fees_usd: number }[];
+  notes: string[];
 }
 
 export interface Chat {

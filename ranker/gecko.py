@@ -116,3 +116,13 @@ def find_runners(gecko: Gecko | None = None) -> list[Runner]:
     runners = pick_runners(pools, included)
     log.info("scanned %d trending pools, %d runners", len(pools), len(runners))
     return runners[:config.MAX_RUNNER_TOKENS_PER_RUN]
+
+
+def sol_price_usd(gecko: Gecko | None = None) -> float | None:
+    """Current SOL price in USD (for turning SOL results into dollars)."""
+    try:
+        data = (gecko or Gecko()).get("/networks/solana/tokens/So11111111111111111111111111111111111111112")
+        return _f(((data.get("data") or {}).get("attributes") or {}).get("price_usd")) or None
+    except Exception as exc:  # fall back to a fixed price
+        log.warning("SOL price unavailable: %s", exc)
+        return None

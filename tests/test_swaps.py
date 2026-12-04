@@ -7,6 +7,7 @@ W, M = "Wallet1111", "Mint1111"
 def test_buy():
     s = parse_swap(tx(W, M, 0, 1000, -0.5))
     assert s.side == "buy" and s.wallet == W and s.mint == M
+    assert s.vault == "Pool111"          # the pool's token account, used to price copies
     assert s.tokens == 1000 and abs(s.sol - 0.5) < 1e-9
 
 

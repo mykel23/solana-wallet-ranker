@@ -10,8 +10,16 @@ CREATED = 1_700_000_000
 
 
 class FakeHelius:
+    max_credits = 7000
+
     def __init__(self, history):
         self.history, self.credits_used, self.calls = history, 0, []
+
+    def transactions_after(self, address, ts, limit=10):
+        self.calls.append(address)
+        self.credits_used += 10
+        txs = sorted(self.history.get(address, []), key=lambda t: t["blockTime"])
+        return [t for t in txs if t["blockTime"] >= ts][:limit]
 
     def transactions_for_address(self, address, limit, oldest_first, include_token_accounts=False):
         self.calls.append(address)
@@ -24,6 +32,16 @@ def pool_history(mint, buyers):
     for i, w in enumerate(buyers):
         txs.append(tx(w, mint, 0, 1000, -0.5, slot=1001 if w == "Sniper" else 1010 + i * 3, ts=CREATED + 5 + i * 60, sig=f"{mint}{w}"))
     return txs
+
+
+def copier_trades(wallet, n_trades):
+    """Other people trading the same tokens just after `wallet`, so copies can be priced."""
+    out = []
+    for i in range(n_trades):
+        m = f"Tok{wallet}{i}"
+        out.append(tx(f"Other{i}", m, 0, 1000, -1.1, slot=5001 + i * 100, ts=CREATED + i * 3600 + 10))
+        out.append(tx(f"Other{i}", m, 1000, 0, 1.5, slot=5051 + i * 100, ts=CREATED + i * 3600 + 910))
+    return out
 
 
 def wallet_history(wallet, n_trades, win=True):
@@ -48,6 +66,7 @@ def setup(tmp_path, monkeypatch):
         "Loser": wallet_history("Loser", 8, win=False),
         "OneTrade": wallet_history("OneTrade", 1),
         "Sniper": wallet_history("Sniper", 8),
+        "Pool111": copier_trades("Good", 8),
     }
     fake = FakeHelius(history)
     monkeypatch.setattr(run_mod, "Helius", lambda: fake)
@@ -67,6 +86,8 @@ def test_full_run(setup):
     assert "not_profitable" in st["analysed"]["Loser"]["flags"] or "low_win_rate" in st["analysed"]["Loser"]["flags"]
     assert "too_few_trades" in st["analysed"]["OneTrade"]["flags"]
     assert latest["credits_used"] == setup.credits_used
+    assert good["copy"]["priced"] == 5 or good["copy"]["priced"] == 8
+    assert good["copy"]["avg_return"] > 0.2
 
 
 def test_second_run_reuses_work(setup):

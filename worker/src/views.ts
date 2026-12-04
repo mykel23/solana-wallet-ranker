@@ -1,14 +1,20 @@
 /** Every screen the bot can show: text plus buttons. Plain functions, easy to test. */
-import type { Button, Latest, Runner, Screen, WalletScore } from "./types";
+import type { Backtest, Button, Latest, Runner, Screen, WalletScore } from "./types";
 
 export const BTN_TOP = "🏆 Top wallets";
+export const BTN_STEADY = "🧘 Steady traders";
+export const BTN_BACKTEST = "🧪 Backtest";
 export const BTN_STATUS = "📊 Last run";
 export const BTN_RUNNERS = "🚀 Runners";
 export const BTN_HELP = "❓ Help";
 
 /** The menu that stays under the text box. Each button just sends its words. */
 export const MENU_KEYBOARD = {
-  keyboard: [[{ text: BTN_TOP }, { text: BTN_STATUS }], [{ text: BTN_RUNNERS }, { text: BTN_HELP }]],
+  keyboard: [
+    [{ text: BTN_TOP }, { text: BTN_STEADY }],
+    [{ text: BTN_STATUS }, { text: BTN_RUNNERS }],
+    [{ text: BTN_BACKTEST }, { text: BTN_HELP }],
+  ],
   resize_keyboard: true,
   is_persistent: true,
 };
@@ -22,6 +28,11 @@ const FLAG_NAMES: Record<string, string> = {
   wash: "wash trading",
   not_profitable: "not profitable",
   low_win_rate: "low win rate",
+  airdrop_funded: "profits from free tokens",
+  copy_pending: "copy check not done yet",
+  copy_unprofitable: "copying them loses money",
+  small_profit: "small total profit",
+  small_bets: "small bets",
 };
 
 export function esc(s: unknown): string {
@@ -54,9 +65,18 @@ function duration(seconds: number): string {
 export function navRow(): Button[] {
   return [
     { text: "🏆 Top", callback_data: "top" },
-    { text: "📊 Last run", callback_data: "status" },
-    { text: "🚀 Runners", callback_data: "runners" },
+    { text: "🧘 Steady", callback_data: "steady" },
+    { text: "📊 Run", callback_data: "status" },
+    { text: "🧪 Test", callback_data: "bt" },
   ];
+}
+
+const pctSigned = (x: number) => `${x >= 0 ? "+" : ""}${Math.round(x * 100)}%`;
+
+function copyLine(w: WalletScore): string {
+  const c = w.copy;
+  if (!c || !c.priced) return "copy check pending";
+  return `copying: ${pctSigned(c.avg_return)}/trade`;
 }
 
 export function walletLinks(wallet: string): Button[] {
@@ -79,21 +99,34 @@ export function welcomeScreen(): Screen {
 }
 
 export function topScreen(latest: Latest | null, now?: number): Screen {
-  const wallets = latest?.top ?? [];
+  return listScreen("top", latest, now);
+}
+
+export function steadyScreen(latest: Latest | null, now?: number): Screen {
+  return listScreen("steady", latest, now);
+}
+
+function listScreen(kind: "top" | "steady", latest: Latest | null, now?: number): Screen {
+  const wallets = (kind === "top" ? latest?.top : latest?.steady) ?? [];
+  const title = kind === "top" ? "🏆 <b>Top wallets</b>" : "🧘 <b>Steady traders</b>";
+  const blurb =
+    kind === "top"
+      ? "Ranked by what <i>you</i> would have made copying them 5 seconds late, after fees, plus real profit."
+      : "High win rate, profitable day after day, many trades, and still profitable to copy. Bets may be small.";
   if (!wallets.length) {
-    let text =
-      "🏆 <b>Top wallets</b>\n\nNo wallet has passed all the checks yet. That's normal at the start: " +
-      "the list fills up as the ranker sees the same wallets win on more tokens.";
-    if (latest?.finished_ts) text += `\n\nLast run: ${ago(latest.finished_ts, now)}.`;
+    let text = `${title}\n\nNo wallet has passed all the checks yet. That's normal at the start: each run adds more wallets and copy checks.`;
+    if (latest?.copy_pending) text += `\n\n${latest.copy_pending} promising wallets are waiting for their copy check.`;
+    if (latest?.finished_ts) text += `\nLast run: ${ago(latest.finished_ts, now)}.`;
     return { text, buttons: [navRow()] };
   }
-  const lines = [`🏆 <b>Top ${wallets.length} wallets</b> (analysis only, no trading)\n`];
+  const lines = [`${title} (analysis only, no trading)`, blurb, ""];
   const buttons: Button[][] = [];
   wallets.forEach((w, i) => {
+    const score = kind === "top" ? w.score : w.steady_score;
     lines.push(
-      `${i + 1}. <code>${esc(short(w.wallet))}</code>  score <b>${Math.round(w.score)}</b>\n` +
-        `    ${w.closed_trades} trades · ${pct(w.win_rate)} wins · ${sol(w.pnl_sol)} · ` +
-        `hit ${w.runner_hits} runner${w.runner_hits === 1 ? "" : "s"}`,
+      `${i + 1}. <code>${esc(short(w.wallet))}</code>  score <b>${Math.round(score)}</b>\n` +
+        `    ${copyLine(w)} · ${w.closed_trades} trades · ${pct(w.win_rate)} wins · ${sol(w.pnl_sol)}` +
+        ` · ${w.active_days}d`,
     );
     buttons.push([
       { text: `${i + 1}. ${short(w.wallet)} ›`, callback_data: `w:${w.wallet}` },
@@ -107,24 +140,33 @@ export function topScreen(latest: Latest | null, now?: number): Screen {
 }
 
 export function walletScreen(latest: Latest | null, wallet: string, now?: number): Screen {
-  const w: WalletScore | undefined = latest?.top?.find((x) => x.wallet === wallet);
+  const w: WalletScore | undefined =
+    latest?.top?.find((x) => x.wallet === wallet) ?? latest?.steady?.find((x) => x.wallet === wallet);
   if (!w) {
     return {
       text: `I don't have a current score for <code>${esc(wallet)}</code>. It may have dropped out of the top list.`,
       buttons: [walletLinks(wallet), navRow()],
     };
   }
-  const verdict = w.passed
-    ? "✅ passes all checks"
+  const lists = [w.passed ? "🏆 Top wallets" : "", w.steady ? "🧘 Steady traders" : ""].filter(Boolean).join(" + ");
+  const verdict = lists
+    ? `✅ on ${lists}` + (w.flags.length ? ` (note: ${w.flags.map((f) => FLAG_NAMES[f] ?? f).join(", ")})` : "")
     : "⚠️ " + w.flags.map((f) => FLAG_NAMES[f] ?? f).join(", ");
+  const c = w.copy;
+  const copyText =
+    c && c.priced
+      ? `If you'd copied ${c.priced} recent trades 5s late: <b>${pctSigned(c.avg_return)}</b> a trade on average ` +
+        `(they made ${pctSigned(c.own_avg_return)}), ${pct(c.win_rate)} of copies won`
+      : "Copy check: not done yet";
   const lines = [
     `👛 <b>Wallet</b> <code>${esc(wallet)}</code>`,
     verdict,
     "",
-    `Score: <b>${Math.round(w.score)}</b>/100`,
+    `Top score: <b>${Math.round(w.score)}</b>/100 · Steady score: <b>${Math.round(w.steady_score)}</b>/100`,
+    copyText,
     `Closed trades: ${w.closed_trades} (${w.wins} wins, ${pct(w.win_rate)})`,
     `Profit after fees: <b>${sol(w.pnl_sol)}</b>`,
-    `Profit factor: ${w.profit_factor.toFixed(2)}  ·  Consistency: ${pct(w.consistency)}`,
+    `Profit factor: ${w.profit_factor.toFixed(2)}  ·  Profitable days: ${pct(w.consistency)} of ${w.active_days}`,
     `Biggest win share: ${pct(w.top_win_share)}  ·  Avg size: ${w.avg_size_sol.toFixed(2)} SOL`,
     `Typical hold: ${duration(w.median_hold_s)}  ·  Runners bought early: ${w.runner_hits}`,
     `Last trade: ${ago(w.last_trade_ts, now)}`,
@@ -133,7 +175,8 @@ export function walletScreen(latest: Latest | null, wallet: string, now?: number
   if (trades.length) {
     lines.push("", "<b>Recent closed trades</b>");
     for (const t of trades) {
-      lines.push(`• <code>${esc(short(t.mint))}</code> ${sol(t.pnl_sol)} (in ${t.sol_spent.toFixed(2)} SOL)`);
+      const cp = typeof t.copy_return === "number" ? ` · copy ${pctSigned(t.copy_return)}` : "";
+      lines.push(`• <code>${esc(short(t.mint))}</code> ${sol(t.pnl_sol)} (in ${t.sol_spent.toFixed(2)} SOL)${cp}`);
     }
   }
   return { text: lines.join("\n"), buttons: [walletLinks(wallet), [{ text: "‹ Back to top", callback_data: "top" }]] };
@@ -148,7 +191,8 @@ export function statusScreen(latest: Latest | null, now?: number): Screen {
     `Finished ${ago(latest.finished_ts, now)}`,
     `Runner tokens checked: ${latest.runners?.length ?? 0}`,
     `Wallets scored this run: ${latest.wallets_analysed}`,
-    `Wallets passing all checks: ${latest.passing}`,
+    `Copy checks this run: ${latest.copy_checked ?? 0} (${latest.copy_pending ?? 0} waiting)`,
+    `Top wallets: ${latest.passing} · Steady traders: ${latest.steady_count ?? 0}`,
     `Helius credits used: ${latest.credits_used.toLocaleString("en-US")} of ${latest.credit_budget.toLocaleString("en-US")} budget`,
   ];
   if (latest.warnings?.length) lines.push("", "⚠️ " + esc(latest.warnings.slice(0, 3).join("; ")));
@@ -183,7 +227,9 @@ export function helpScreen(): Screen {
       "I drop insiders, bots, one-hit wonders, bait wallets and wash traders.\n\n" +
       "This is analysis only. Nothing is bought or sold.\n\n" +
       "<b>Buttons</b>\n" +
-      "• 🏆 Top wallets: the current best wallets. Tap one for its details.\n" +
+      "• 🏆 Top wallets: ranked by what you'd have made copying them 5 seconds late, after fees.\n" +
+      "• 🧘 Steady traders: consistent winners, day after day, even with small bets.\n" +
+      "• 🧪 Backtest: how copying the picks would have done over past weeks.\n" +
       "• 📊 Last run: when the ranker last ran and what it found.\n" +
       "• 🚀 Runners: the tokens it studied.\n" +
       "• Solscan / GMGN open a wallet or token. 📋 Copy copies the address.\n\n" +
@@ -201,5 +247,36 @@ export function testScreen(checks: Record<string, boolean>, ts: number): Screen 
     `Sent ${stamp}.`,
   ];
   for (const [k, ok] of Object.entries(checks ?? {})) lines.push(`${ok ? "✅" : "❌"} ${esc(k)}`);
+  return { text: lines.join("\n"), buttons: [navRow()] };
+}
+
+const usd = (x: number) => `${x < 0 ? "-" : ""}$${Math.abs(x).toLocaleString("en-US", { maximumFractionDigits: x !== 0 && Math.abs(x) < 10 ? 2 : 0 })}`;
+
+export function backtestScreen(bt: Backtest | null, now?: number): Screen {
+  if (!bt) {
+    return {
+      text: "🧪 <b>Backtest</b>\n\nNo backtest has run yet. It runs once a week by itself, or from GitHub: Actions → Backtest → Run workflow.",
+      buttons: [navRow()],
+    };
+  }
+  const lines = [
+    "🧪 <b>Backtest</b> (past results, not a promise)",
+    `Copying the ranker's picks over the last ${bt.weeks} weeks, buying ${bt.delay_s}s after them, with fees and slippage. ` +
+      `Wallets were picked only from data before each week.`,
+    "",
+    `Copied trades: ${bt.trades} from ${bt.wallets_used} wallets`,
+    `Won: ${Math.round(bt.win_pct)}% · 2x or more: ${Math.round(bt.hit_2x_pct)}% · went to ~zero: ${Math.round(bt.near_zero_pct)}%`,
+    `Average copied trade: ${pctSigned(bt.avg_return)}`,
+    "",
+  ];
+  for (const b of bt.balances) {
+    const weeklyAvg = b.weekly.length ? b.weekly.reduce((a, x) => a + x, 0) / b.weekly.length : 0;
+    lines.push(
+      `<b>Start ${usd(b.start_usd)}</b> (${usd(b.bet_usd)} a trade) → ${usd(b.end_usd)}\n` +
+        `    avg week ${usd(weeklyAvg)} · worst week ${usd(b.worst_week_usd)} · best ${usd(b.best_week_usd)} · fees ${usd(b.fees_usd)}`,
+    );
+  }
+  if (bt.notes?.length) lines.push("", ...bt.notes.map((n) => `• ${esc(n)}`));
+  lines.push("", `Ran ${ago(bt.finished_ts, now)}. SOL priced at ${usd(bt.sol_usd)}.`);
   return { text: lines.join("\n"), buttons: [navRow()] };
 }

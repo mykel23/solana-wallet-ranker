@@ -10,7 +10,7 @@ def tb(owner, mint, amount, decimals=6, index=1):
 
 
 def tx(wallet, mint, token_before, token_after, sol_change, slot=100, ts=1_700_000_000,
-       sig="sig", err=None, extra_keys=("Pool111",), wsol_change=0.0):
+       sig="sig", err=None, extra_keys=("Pool111",), wsol_change=0.0, vault=True):
     pre_sol = 10 * LAMPORTS
     post_sol = pre_sol + int(sol_change * LAMPORTS)
     pre_tb, post_tb = [], []
@@ -21,6 +21,10 @@ def tx(wallet, mint, token_before, token_after, sol_change, slot=100, ts=1_700_0
     if wsol_change:
         pre_tb.append(tb(wallet, WSOL, 5.0, 9, 2))
         post_tb.append(tb(wallet, WSOL, 5.0 + wsol_change, 9, 2))
+    if vault and extra_keys:   # the pool's token account moves the other way
+        d = token_after - token_before
+        pre_tb.append(tb("PoolOwner", mint, 1_000_000, index=1))
+        post_tb.append(tb("PoolOwner", mint, 1_000_000 - d, index=1))
     keys = [{"pubkey": wallet, "signer": True}] + [{"pubkey": k, "signer": False} for k in extra_keys]
     return {
         "slot": slot, "blockTime": ts,

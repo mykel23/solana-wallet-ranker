@@ -17,7 +17,8 @@ import time
 from . import config, state
 from .gecko import Runner, find_runners
 from .helius import BudgetExceeded, Helius, HeliusError
-from .scoring import score_wallet
+from .copysim import copy_check
+from .scoring import finalize, prelim_rank, score_wallet
 from .swaps import parse_swap, signer
 
 log = logging.getLogger("ranker")
@@ -65,7 +66,8 @@ def prune(st: dict, now: float) -> None:
         st["sightings"][w] = {m: v for m, v in st["sightings"][w].items() if v["ts"] >= cutoff}
         if not st["sightings"][w]:
             del st["sightings"][w]
-    st["analysed"] = {w: v for w, v in st["analysed"].items() if v["ts"] >= cutoff}
+    # (records from before the copy-profit upgrade lack "steady_score": score them again)
+    st["analysed"] = {w: v for w, v in st["analysed"].items() if v["ts"] >= cutoff and "steady_score" in v}
     st["tokens_done"] = {m: ts for m, ts in st["tokens_done"].items() if ts >= cutoff}
 
 
@@ -99,7 +101,7 @@ def run(dry_run: bool = False, max_tokens: int | None = None, max_wallets: int |
     prune(st, now)
     warnings: list[str] = []
     helius = Helius()
-    analysed_now = 0
+    analysed_now = copied_now = 0
 
     runners = find_runners()
     if max_tokens is not None:
@@ -122,16 +124,29 @@ def run(dry_run: bool = False, max_tokens: int | None = None, max_wallets: int |
                      sum(b["insider"] for b in buyers))
 
         limit = config.MAX_WALLETS_ANALYSED_PER_RUN if max_wallets is None else max_wallets
+        copy_reserve = config.COPY_WALLETS_PER_RUN * 2 * config.COPY_TRADES_CHECKED * 10
         for w in pick_candidates(st, now, limit):
+            if helius.credits_used > helius.max_credits - copy_reserve:
+                warnings.append("wallet scoring paused to leave credits for copy checks")
+                break
             txs = helius.transactions_for_address(w, config.WALLET_TXS_TO_ANALYSE, oldest_first=False,
                                                   include_token_accounts=True)
             swaps = [s for s in (parse_swap(t, wallet=w) for t in txs) if s]
             clean, insider = hits(st, w)
             sc = score_wallet(w, swaps, runner_hits=clean, insider_hits=insider).to_dict()
-            sc["trades"] = sc["trades"][-20:]
+            sc["trades"] = sc["trades"][-30:]
             sc["ts"] = now
             st["analysed"][w] = sc
             analysed_now += 1
+
+        # Copy check for the most promising wallets that haven't had one.
+        queue = [sc for sc in st["analysed"].values()
+                 if sc.get("copy") is None and "copy_pending" in sc["flags"]]
+        queue.sort(key=prelim_rank, reverse=True)
+        for sc in queue[:config.COPY_WALLETS_PER_RUN]:
+            sc["copy"] = copy_check(helius, sc)
+            finalize(sc)
+            copied_now += 1
     except BudgetExceeded as exc:
         warnings.append(f"stopped early: {exc}")
     except HeliusError as exc:
@@ -139,16 +154,20 @@ def run(dry_run: bool = False, max_tokens: int | None = None, max_wallets: int |
         log.error("Helius: %s", exc)
 
     # refresh runner hits (a wallet may have been seen on new runners since its score)
-    passing = []
+    passing, steady = [], []
     for w, sc in st["analysed"].items():
         clean, insider = hits(st, w)
         sc["runner_hits"], sc["insider_hits"] = clean, insider
         if insider and "insider" not in sc["flags"]:
             sc["flags"].append("insider")
-            sc["passed"] = False
+        finalize(sc)
         if sc["passed"]:
             passing.append(sc)
+        if sc["steady"]:
+            steady.append(sc)
     passing.sort(key=lambda s: (s["score"], s["pnl_sol"]), reverse=True)
+    steady.sort(key=lambda s: (s["steady_score"], s["closed_trades"]), reverse=True)
+    pending = sum(1 for sc in st["analysed"].values() if "copy_pending" in sc["flags"])
 
     latest = {
         "finished_ts": int(time.time()),
@@ -156,15 +175,19 @@ def run(dry_run: bool = False, max_tokens: int | None = None, max_wallets: int |
         "wallets_analysed": analysed_now,
         "wallets_tracked": len(st["sightings"]),
         "passing": len(passing),
+        "steady_count": len(steady),
+        "copy_checked": copied_now,
+        "copy_pending": pending,
         "credits_used": helius.credits_used,
         "credit_budget": config.MAX_CREDITS_PER_RUN,
         "warnings": warnings,
-        "top": [{**s, "trades": s["trades"][-5:]} for s in passing[:config.TOP_WALLETS_IN_ALERT]],
+        "top": [slim(s) for s in passing[:config.TOP_WALLETS_IN_ALERT]],
+        "steady": [slim(s) for s in steady[:config.TOP_WALLETS_IN_ALERT]],
     }
     state.save(STATE_FILE, st)
     state.save(LATEST_FILE, latest)
     # Full list for the paper-copy stage (stage 2) to read.
-    state.save_ranking_snapshot({**latest, "top": passing})
+    state.save_ranking_snapshot({**latest, "top": passing, "steady": steady})
 
     summary(latest)
     if dry_run:
@@ -176,17 +199,29 @@ def run(dry_run: bool = False, max_tokens: int | None = None, max_wallets: int |
     return latest
 
 
+def slim(sc: dict) -> dict:
+    """What Telegram needs for one wallet (keeps the message to the bot small)."""
+    keep = ("mint", "sol_spent", "pnl_sol", "closed_ts", "copy_return")
+    return {**{k: v for k, v in sc.items() if k != "trades"},
+            "trades": [{k: t.get(k) for k in keep} for t in sc["trades"][-5:]]}
+
+
 def summary(latest: dict) -> None:
     """Counts only (no wallet addresses) for the GitHub run page."""
     text = (f"### Wallet ranker run\n"
             f"- Runner tokens: {len(latest['runners'])}\n"
             f"- Wallets scored this run: {latest['wallets_analysed']}\n"
-            f"- Wallets passing all checks: {latest['passing']}\n"
+            f"- Copy checks done this run: {latest['copy_checked']} ({latest['copy_pending']} waiting)\n"
+            f"- Top wallets: {latest['passing']} · Steady traders: {latest['steady_count']}\n"
             f"- Helius credits used: {latest['credits_used']} of {latest['credit_budget']}\n")
-    for i, w in enumerate(latest["top"][:5], 1):   # stats only, no addresses
-        text += (f"- #{i}: score {w['score']}, {w['closed_trades']} trades, {w['win_rate'] * 100:.0f}% wins, "
-                 f"{w['pnl_sol']:+.2f} SOL, PF {w['profit_factor']}, median hold {w['median_hold_s']:.0f}s, "
-                 f"runners {w['runner_hits']}\n")
+    for name, key in (("top", "top"), ("steady", "steady")):
+        for i, w in enumerate(latest[key][:5], 1):   # stats only, no addresses
+            c = w.get("copy") or {}
+            text += (f"- {name} #{i}: score {w['score'] if key == 'top' else w['steady_score']}, "
+                     f"{w['closed_trades']} trades, {w['win_rate'] * 100:.0f}% wins, {w['pnl_sol']:+.2f} SOL, "
+                     f"copy avg {c.get('avg_return', 0) * 100:+.0f}% ({c.get('priced', 0)} priced, "
+                     f"own {c.get('own_avg_return', 0) * 100:+.0f}%), days {w['active_days']}, "
+                     f"consistency {w['consistency']:.2f}, avg bet {w['avg_size_sol']:.2f}\n")
     if latest["warnings"]:
         text += "- Notes: " + "; ".join(latest["warnings"]) + "\n"
     log.info(text.replace("### ", "").replace("\n- ", " | "))

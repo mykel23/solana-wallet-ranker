@@ -46,7 +46,9 @@ def main(argv: list[str]) -> int:
             allowed_updates=["message", "callback_query"])
     log.info("Telegram now sends messages to the Cloudflare bot")
     tg.call("setMyCommands", commands=[
-        {"command": "top", "description": "Top ranked wallets"},
+        {"command": "top", "description": "Top wallets by copy profit"},
+        {"command": "steady", "description": "Steady, consistent traders"},
+        {"command": "backtest", "description": "How copying would have done"},
         {"command": "status", "description": "Last ranker run"},
         {"command": "runners", "description": "Tokens that ran up"},
         {"command": "menu", "description": "Show the menu buttons"},
