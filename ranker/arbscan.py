@@ -5,7 +5,7 @@
 Nothing is ever bought, signed or sent. No Helius credits are used.
 
 Two free, keyless sources:
-  DexScreener  every pool's price for ~60 tokens, every few seconds. For each
+  DexScreener  the busiest pools of ~45 tokens, priced every few seconds. For each
                token we pair its cheapest pool with its priciest one and work
                out what a fixed-size trade would keep after pool fees, price
                impact and the network fee. A gap only counts as "catchable"
@@ -43,7 +43,8 @@ MIN_LIQ_USD = 10_000.0              # ignore pools thinner than this
 MIN_LAST_S = float(os.environ.get("ARB_MIN_LAST_S", "5"))   # catchable = still there after this
 MIN_POLLS = 2                       # ...and seen in at least this many sweeps
 NETWORK_FEE_SOL = 0.0003            # one atomic arbitrage transaction, base + priority fee
-MAX_TOKENS = 60
+MAX_TOKENS = 45
+POOLS_PER_TOKEN = 4                 # busiest pools per token we compare
 
 SOL = "So11111111111111111111111111111111111111112"
 USDC = "EPjFWJd5AufqSSqeM2qJ1KdcBUBrjDXZ1y3v2hEgjjpw"
@@ -164,6 +165,7 @@ class Scanner:
     open: dict = field(default_factory=dict)        # key -> Episode
     closed: list = field(default_factory=list)
     sweeps: int = 0
+    tokens_watched: int = 0
     tokens_compared: int = 0
     gross_over_half_pct: int = 0                    # gaps of 0.5%+ before costs
     jupiter: list = field(default_factory=list)
@@ -217,6 +219,7 @@ class Scanner:
         return {
             "bet_usd": self.bet_usd,
             "sweeps": self.sweeps,
+            "tokens_watched": self.tokens_watched,
             "token_checks": self.tokens_compared,
             "gross_over_half_pct": self.gross_over_half_pct,
             "profitable_blips": len(eps),
@@ -267,13 +270,34 @@ class Sources:
                 log.warning("trending list failed (%s)", type(exc).__name__)
         return out
 
-    def pairs(self, mints: list[str]) -> dict[str, list[dict]]:
-        by_mint: dict[str, list[dict]] = {m: [] for m in mints}
-        for i in range(0, len(mints), 30):
-            chunk = mints[i:i + 30]
-            r = self.s.get(f"{DEXSCREENER}/tokens/v1/solana/{','.join(chunk)}", timeout=15)
+    def pools(self, mints: list[str], per_token: int = POOLS_PER_TOKEN) -> dict[str, list[str]]:
+        """Each token's busiest pools (one call per token, so only every 15 minutes)."""
+        out: dict[str, list[str]] = {}
+        for m in mints:
+            try:
+                r = self.s.get(f"{DEXSCREENER}/token-pairs/v1/solana/{m}", timeout=15)
+                r.raise_for_status()
+                ps = [p for p in (r.json() or []) if (p.get("baseToken") or {}).get("address") == m
+                      and float((p.get("liquidity") or {}).get("usd") or 0) >= MIN_LIQ_USD]
+            except Exception as exc:  # noqa: BLE001 - skip this token
+                log.warning("pools for %s failed (%s)", m[:6], type(exc).__name__)
+                continue
+            ps.sort(key=lambda p: float((p.get("liquidity") or {}).get("usd") or 0), reverse=True)
+            if len(ps) >= 2:
+                out[m] = [p["pairAddress"] for p in ps[:per_token]]
+            time.sleep(0.25)
+        return out
+
+    def pairs(self, pools: dict[str, list[str]]) -> dict[str, list[dict]]:
+        """Fresh prices for the chosen pools, 30 pools per call."""
+        by_mint: dict[str, list[dict]] = {m: [] for m in pools}
+        addrs = [a for lst in pools.values() for a in lst]
+        for i in range(0, len(addrs), 30):
+            chunk = addrs[i:i + 30]
+            r = self.s.get(f"{DEXSCREENER}/latest/dex/pairs/solana/{','.join(chunk)}", timeout=15)
             r.raise_for_status()
-            for p in r.json() or []:
+            d = r.json() or {}
+            for p in d.get("pairs") or ([d["pair"]] if d.get("pair") else []):
                 base = (p.get("baseToken") or {}).get("address")
                 if base in by_mint:
                     by_mint[base].append(p)
@@ -323,9 +347,8 @@ STATE = Path(os.environ.get("ARB_STATE_DIR", "arb_state"))
 def run(sources: Sources, sol_usd: float, minutes: float) -> Scanner:
     sc = Scanner(BET_USD, NETWORK_FEE_SOL * sol_usd)
     lamports = int(BET_USD / sol_usd * 1e9)
-    names = {v: k for k, v in CORE_TOKENS.items()}
-    names[USDC] = "USDC"
     mints = list(CORE_TOKENS.values())
+    pools: dict[str, list[str]] = {}
     trend_at = 0.0
     jup_at = 0.0
     end = time.time() + minutes * 60
@@ -335,9 +358,11 @@ def run(sources: Sources, sol_usd: float, minutes: float) -> Scanner:
             trend_at = t0
             extra = [m for m in sources.trending() if m not in mints]
             mints = (list(CORE_TOKENS.values()) + extra)[:MAX_TOKENS]
-            log.info("watching %d tokens", len(mints))
+            pools = sources.pools(mints)
+            sc.tokens_watched = max(sc.tokens_watched, len(pools))
+            log.info("watching %d tokens with 2+ pools (%d pools)", len(pools), sum(map(len, pools.values())))
         try:
-            pairs = sources.pairs(mints)
+            pairs = sources.pairs(pools)
         except Exception as exc:  # noqa: BLE001 - skip this sweep
             code = getattr(getattr(exc, "response", None), "status_code", None)
             sc.note_error(f"dexscreener {code or type(exc).__name__}")
@@ -382,7 +407,7 @@ def save_run(summary: dict, sc: Scanner) -> dict:
 
 def report(s: dict, tot: dict) -> str:
     lines = [f"🔎 <b>Arbitrage scan</b> ({s['minutes']:.0f} min, pretend ${s['bet_usd']:.0f} trades, read-only)",
-             f"{s['sweeps']} price sweeps across up to {MAX_TOKENS} tokens.", "",
+             f"{s['sweeps']} price sweeps of {s.get('tokens_watched', 0)} tokens that trade in 2+ pools.", "",
              f"Gaps that would pay after fees: {s['profitable_blips']}",
              f"  Gone within {MIN_LAST_S:.0f}s (too fast for us): {s['blips_gone_fast']}",
              f"  Lasted long enough to try: {s['catchable']} (paper profit ${s['catchable_profit_usd']:.2f})",

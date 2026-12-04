@@ -87,3 +87,17 @@ def test_jupiter_round_trip_profit_and_failure():
     r = src.round_trip(MINT, "TST", 1_000_000_000, 100.0, "routine")
     assert not r["ok"] and r["error"] == "HTTP 401"
     assert not src._jup_allowed(arbscan.time.time())
+
+
+def test_pool_discovery_then_prices(monkeypatch):
+    pools_resp = [pool("small", 1.0, liq=20_000), pool("big", 1.0, liq=900_000),
+                  pool("tiny", 1.0, liq=100), pool("other", 1.0, base="X")]
+    prices = {"pairs": [pool("big", 1.0), pool("small", 1.03, liq=20_000)]}
+    src = arbscan.Sources(FakeSession([FakeResp(200, pools_resp), FakeResp(200, prices)]))
+    monkeypatch.setattr(arbscan.time, "sleep", lambda s: None)
+    pools = src.pools([MINT])
+    assert pools == {MINT: ["big", "small"]}
+    by_mint = src.pairs(pools)
+    assert len(by_mint[MINT]) == 2
+    g = best_gap(by_mint[MINT], MINT, 50, 0.05)
+    assert (g.buy_pool, g.sell_pool) == ("big", "small")
