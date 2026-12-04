@@ -444,7 +444,7 @@ _samples: dict[str, int] = {}
 def sample(msg: dict) -> None:
     """Log the first few messages of each kind, so feed changes are easy to spot."""
     kind = str(msg.get("txType") or ("message" if "message" in msg else "other"))
-    if _samples.get(kind, 0) < 2:
+    if _samples.get(kind, 0) < (8 if kind in ("message", "other") else 2):
         _samples[kind] = _samples.get(kind, 0) + 1
         log.info("feed %s: %s", kind, json.dumps(msg)[:400])
 
