@@ -49,6 +49,7 @@ CURVE_FEE = 0.0125               # pump.fun fee per side on the bonding curve
 AMM_FEE = 0.005                  # PumpSwap fee per side (rounded up)
 SLIPPAGE = 0.01                  # extra 1% worse price on every fill
 SELL_DELAY_S = 2.0               # we notice a sell signal, then sell 2s later
+BUY_DELAY_S = 1.5                # we decide to buy, and the buy lands 1.5s later
 
 STRATEGIES = {
     "blind": {"label": "Buy every launch (2s)", "entry_delay": 2.0, "max_hold_s": 600},
@@ -224,7 +225,8 @@ class PaperSniper:
         self.open: list[Position] = []
         self.closed: list[Position] = []
         self.skips: dict[str, int] = {}
-        self.peaks: list[dict] = []          # how high sampled launches went, and when
+        self.peaks: list[dict] = []
+        self.pending: list[tuple[float, str, str]] = []   # (fill time, strategy, mint)          # how high sampled launches went, and when
         self.stats = {"launches": 0, "graduations": 0, "trades_seen": 0, "not_tracked": 0,
                       "graduated_no_price": 0}
         self.rng = rng or random.Random()
@@ -329,6 +331,11 @@ class PaperSniper:
         for coin in list(self.coins.values()):
             for strat in list(coin.wanted):
                 self._maybe_buy(strat, coin, now)
+        due = [x for x in self.pending if x[0] <= now]
+        self.pending = [x for x in self.pending if x[0] > now]
+        for _, strat, mint in due:
+            if mint in self.coins:
+                self._fill(strat, self.coins[mint], now)
         for pos in list(self.open):
             self._manage(pos, now)
         self._forget_old(now)
@@ -353,6 +360,11 @@ class PaperSniper:
                 for b in bad:
                     self.skips[b] = self.skips.get(b, 0) + 1
                 return
+        if not coin.price:
+            return
+        self.pending.append((now + BUY_DELAY_S, strat, coin.mint))
+
+    def _fill(self, strat: str, coin: Coin, now: float) -> None:
         if not coin.price:
             return
         fee = fee_for(coin.pool)
@@ -417,7 +429,7 @@ class PaperSniper:
         self.coins = {}
 
     def _forget_old(self, now: float) -> None:
-        busy = {p.mint for p in self.open}
+        busy = {p.mint for p in self.open} | {m for _, _, m in self.pending}
         for mint, coin in list(self.coins.items()):
             if mint in busy or coin.wanted or now < coin.track_until:
                 continue
@@ -577,7 +589,8 @@ async def watch_graduated(sniper: PaperSniper, end: float) -> None:
         best: dict[str, dict] = {}
         for pair in pairs if isinstance(pairs, list) else []:
             mint = (pair.get("baseToken") or {}).get("address")
-            if (pair.get("quoteToken") or {}).get("symbol") not in ("SOL", "WSOL") or mint not in mints:
+            if (pair.get("dexId") != "pumpswap" or mint not in mints
+                    or (pair.get("quoteToken") or {}).get("symbol") not in ("SOL", "WSOL")):
                 continue
             liq = (pair.get("liquidity") or {}).get("usd") or 0
             if mint not in best or liq > ((best[mint].get("liquidity") or {}).get("usd") or 0):

@@ -1,7 +1,15 @@
 import random
 
 from ranker import sniper
+import pytest
+
 from ranker.sniper import PaperSniper, SUPPLY
+
+
+@pytest.fixture(autouse=True)
+def instant_buys(monkeypatch, request):
+    if "delay" not in request.node.name:
+        monkeypatch.setattr(sniper, "BUY_DELAY_S", 0.0)
 
 
 def create(mint, t_dev="dev1", mc=30.0, dev_buy=20_000_000, meta=True):
@@ -153,3 +161,14 @@ def test_parse_trade_event_from_logs():
 def test_b58_matches_known_address():
     # the System Program is 32 zero bytes
     assert sniper.b58(bytes(32)) == "1" * 32
+
+
+def test_buy_delay_fills_at_later_price():
+    s = make(rng=AlwaysBlind())
+    s.on_message(create("A", mc=30), 1000)
+    s.tick(1002)
+    assert not s.open and s.pending
+    s.on_message(trade("A", "buy", "w", 45), 1003)
+    s.tick(1003.5)
+    p = next(p for p in s.open if p.rule == "2x")
+    assert abs(p.entry_price - 45 / SUPPLY * 1.01) < 1e-15
