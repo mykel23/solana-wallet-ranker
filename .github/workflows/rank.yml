@@ -36,8 +36,8 @@ jobs:
 
       - name: Rank wallets
         env:
-          HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY || secrets.HELIUS }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.TELEGRAM_BOT }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python -m ranker.run
 

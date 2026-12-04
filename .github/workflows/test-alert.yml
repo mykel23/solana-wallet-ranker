@@ -30,17 +30,10 @@ jobs:
           path: state
           key: state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: state-
-      - name: Which keys GitHub can see (names only, never values)
-        env:
-          ALL_SECRETS: ${{ toJSON(secrets) }}
-          ALL_VARS: ${{ toJSON(vars) }}
-        run: |
-          echo "Secret names: $(echo "$ALL_SECRETS" | jq -r 'keys | map(select(. != "github_token")) | join(", ")')"
-          echo "Variable names: $(echo "$ALL_VARS" | jq -r 'keys | join(", ")')"
       - name: Send test alert
         env:
-          HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY || secrets.HELIUS }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.TELEGRAM_BOT }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python -m ranker.test_alert
       - uses: actions/cache/save@v4

@@ -49,8 +49,8 @@ Only you can use it: the first chat to message the bot becomes its owner.
 
 | Name | What |
 |---|---|
-| `HELIUS_API_KEY` | Helius key (blockchain data) |
-| `TELEGRAM_BOT_TOKEN` | From @BotFather |
+| `HELIUS` (or `HELIUS_API_KEY`) | Helius key (blockchain data) |
+| `TELEGRAM_BOT` (or `TELEGRAM_BOT_TOKEN`) | Bot token from @BotFather |
 | `TELEGRAM_CHAT_ID` | Optional. Found automatically from your first message to the bot. |
 | `CLOUDFLARE_API_TOKEN` | Cloudflare token from the "Edit Cloudflare Workers" template |
 | `CLOUDFLARE_ACCOUNT_ID` | Your Cloudflare account ID |

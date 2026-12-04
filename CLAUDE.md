@@ -9,7 +9,8 @@ secrets there).
 - Stage 1 is analysis only. No trading code, no private keys, no signing. Ever.
 - Paper mode (stage 2) comes before any real money. Turning on live trading
   (stage 3) is Marcus's switch alone; code must never enable it by itself.
-- Secrets only as GitHub Actions secrets (HELIUS_API_KEY, TELEGRAM_BOT_TOKEN,
+- Secrets only as GitHub Actions secrets (Marcus saved them as HELIUS and TELEGRAM_BOT;
+  workflows also accept HELIUS_API_KEY / TELEGRAM_BOT_TOKEN,
   TELEGRAM_CHAT_ID optional, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID) or
   Cloudflare secrets. Never ask Marcus to paste a key in chat. Never print one.
 - Marcus isn't a developer: keep any steps for him short, plain, and few.
