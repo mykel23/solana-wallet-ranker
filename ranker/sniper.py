@@ -45,13 +45,25 @@ SLIPPAGE = 0.01                  # extra 1% worse price on every fill
 SELL_DELAY_S = 2.0               # we notice a sell signal, then sell 2s later
 
 STRATEGIES = {
-    "blind": {"label": "Buy every launch (2s)", "entry_delay": 2.0,
-              "take_profit": 1.0, "stop_loss": 0.4, "max_hold_s": 600},
-    "filtered": {"label": "Launches that pass checks (10s)", "entry_delay": 10.0,
-                 "take_profit": 1.0, "stop_loss": 0.4, "max_hold_s": 600},
-    "graduated": {"label": "Buy after graduation (30s)", "entry_delay": 30.0,
-                  "take_profit": 0.5, "stop_loss": 0.3, "max_hold_s": 900},
+    "blind": {"label": "Buy every launch (2s)", "entry_delay": 2.0, "max_hold_s": 600},
+    "filtered": {"label": "Launches that pass checks (10s)", "entry_delay": 10.0, "max_hold_s": 600},
+    "graduated": {"label": "Buy after graduation (30s)", "entry_delay": 30.0, "max_hold_s": 900},
 }
+
+# Ways to take profit. Every buy is run through each of them separately, so we
+# can compare them on exactly the same coins. Numbers are fractions: 1.0 = +100%.
+#   stop      sell everything if down this much from our buy price
+#   tp        sell `tp_part` of the bag when up this much
+#   trail     after `trail_from` gain, sell the rest if it drops this much from its top
+EXIT_RULES = {
+    "2x": {"label": "Sell all at 2x", "stop": 0.4, "tp": 1.0, "tp_part": 1.0},
+    "half": {"label": "Half at 2x, trail the rest", "stop": 0.4, "tp": 1.0, "tp_part": 0.5,
+             "trail": 0.3, "trail_from": 1.0},
+    "trail": {"label": "Trailing stop 30%", "stop": 0.4, "trail": 0.3, "trail_from": 0.3},
+    "quick": {"label": "Quick +30% / -20% / 3 min", "stop": 0.2, "tp": 0.3, "tp_part": 1.0,
+              "max_hold_s": 180},
+}
+PEAK_WATCH_S = 600               # follow sampled launches 10 min to find their top
 
 BLIND_SAMPLE = 0.25              # blind wallet tries 1 in 4 launches (feed load)
 MAX_TRACKED = 600                # coins followed at once
@@ -62,6 +74,12 @@ F_EARLY_WINDOW_S = 1.5           # buys this soon after launch = snipers/bundles
 F_MAX_EARLY_PCT = 10.0           # ...holding at most 10% of supply
 F_MIN_BUYERS = 3                 # at least 3 other wallets bought by 10s
 F_MAX_PUMP = 2.0                 # price not already 2x from launch
+F_MAX_ONE_HOLDER_PCT = 10.0      # no single wallet (dev included) holds over 10%
+F_MAX_TOP10_PCT = 35.0           # the 10 biggest wallets hold at most 35%
+# Not checked because pump.fun rules them out for every coin it launches:
+# mint and freeze authority (pump.fun keeps neither, so no new tokens and no
+# frozen wallets), honeypots (the bonding curve always lets anyone sell), and
+# pulled liquidity (at graduation pump.fun locks and burns the PumpSwap LP).
 
 
 def price_sol(msg: dict) -> float | None:
@@ -83,12 +101,16 @@ class Coin:
     dev_buy_pct: float
     launch_price: float | None
     has_meta: bool
+    track_until: float = 0.0
+    peak_price: float = 0.0
+    peak_at: float = 0.0
     graduated_at: float | None = None
     price: float | None = None
     pool: str = "pump"
     last_trade: float = 0.0
     trades: int = 0
     buyers: set = field(default_factory=set)
+    holdings: dict = field(default_factory=dict)   # wallet -> tokens, from every trade seen
     early_tokens: float = 0.0
     dev_sold: bool = False
     wanted: set = field(default_factory=set)       # strategies waiting to buy it
@@ -97,6 +119,7 @@ class Coin:
 @dataclass
 class Position:
     strategy: str
+    rule: str
     mint: str
     symbol: str
     opened: float
@@ -104,7 +127,11 @@ class Position:
     tokens: float
     cost_sol: float              # SOL spent incl. fees
     pool: str
+    tokens_left: float = 0.0
+    peak_price: float = 0.0
+    took_profit: bool = False
     exit_due: float | None = None
+    exit_part: float = 1.0       # share of what's left to sell when exit_due comes
     exit_reason: str = ""
     closed: float | None = None
     exit_price: float | None = None
@@ -134,6 +161,11 @@ def checks(coin: Coin) -> list[str]:
         bad.append("too few buyers")
     if coin.launch_price and coin.price and coin.price > coin.launch_price * F_MAX_PUMP:
         bad.append("already pumped")
+    sizes = sorted(coin.holdings.values(), reverse=True)
+    if sizes and sizes[0] / SUPPLY * 100 > F_MAX_ONE_HOLDER_PCT:
+        bad.append("one wallet holds too much")
+    if sum(sizes[:10]) / SUPPLY * 100 > F_MAX_TOP10_PCT:
+        bad.append("top 10 wallets hold too much")
     return bad
 
 
@@ -149,6 +181,7 @@ class PaperSniper:
         self.open: list[Position] = []
         self.closed: list[Position] = []
         self.skips: dict[str, int] = {}
+        self.peaks: list[dict] = []          # how high sampled launches went, and when
         self.stats = {"launches": 0, "graduations": 0, "trades_seen": 0, "not_tracked": 0,
                       "graduated_no_price": 0}
         self.rng = rng or random.Random()
@@ -180,9 +213,13 @@ class PaperSniper:
                     dev=m.get("traderPublicKey") or "", dev_buy_pct=dev_buy / SUPPLY * 100,
                     launch_price=price_sol(m), has_meta=bool(m.get("name") and m.get("symbol") and m.get("uri")))
         coin.price = coin.launch_price
+        if coin.dev and dev_buy:
+            coin.holdings[coin.dev] = dev_buy
         coin.wanted.add("filtered")
         if self.rng.random() < BLIND_SAMPLE:
             coin.wanted.add("blind")
+            coin.track_until = now + PEAK_WATCH_S
+            coin.peak_price, coin.peak_at = coin.launch_price or 0.0, now
         self.coins[mint] = coin
         self.subscribe.append(mint)
 
@@ -194,10 +231,16 @@ class PaperSniper:
         p = price_sol(m)
         if p:
             coin.price = p
+            if now <= coin.track_until and p > coin.peak_price:
+                coin.peak_price, coin.peak_at = p, now
         coin.pool = m.get("pool") or coin.pool
         coin.last_trade = now
         coin.trades += 1
         trader = m.get("traderPublicKey") or ""
+        amount = float(m.get("tokenAmount") or 0)
+        if trader:
+            held = coin.holdings.get(trader, 0.0) + (amount if m.get("txType") == "buy" else -amount)
+            coin.holdings[trader] = max(0.0, held)
         if m.get("txType") == "buy" and trader != coin.dev:
             coin.buyers.add(trader)
             if now - coin.born <= F_EARLY_WINDOW_S:
@@ -206,7 +249,7 @@ class PaperSniper:
             coin.dev_sold = True
             for pos in self.open:
                 if pos.mint == coin.mint and pos.strategy == "filtered" and pos.exit_due is None:
-                    pos.exit_due, pos.exit_reason = now + SELL_DELAY_S, "dev sold"
+                    pos.exit_due, pos.exit_part, pos.exit_reason = now + SELL_DELAY_S, 1.0, "dev sold"
 
     def _on_migrate(self, m: dict, now: float) -> None:
         mint = m.get("mint")
@@ -261,22 +304,32 @@ class PaperSniper:
         fee = fee_for(coin.pool)
         entry = coin.price * (1 + SLIPPAGE)
         tokens = self.bet_sol * (1 - fee) / entry
-        self.open.append(Position(strategy=strat, mint=coin.mint, symbol=coin.symbol, opened=now,
-                                  entry_price=entry, tokens=tokens,
-                                  cost_sol=self.bet_sol + NETWORK_FEE_SOL, pool=coin.pool))
+        for rule in EXIT_RULES:
+            self.open.append(Position(strategy=strat, rule=rule, mint=coin.mint, symbol=coin.symbol,
+                                      opened=now, entry_price=entry, tokens=tokens, tokens_left=tokens,
+                                      cost_sol=self.bet_sol + NETWORK_FEE_SOL, pool=coin.pool,
+                                      peak_price=entry))
 
     def _manage(self, pos: Position, now: float) -> None:
         coin = self.coins.get(pos.mint)
         price = coin.price if coin else None
-        cfg = STRATEGIES[pos.strategy]
+        rule = EXIT_RULES[pos.rule]
+        max_hold = rule.get("max_hold_s", STRATEGIES[pos.strategy]["max_hold_s"])
+        if price:
+            pos.peak_price = max(pos.peak_price, price)
         if pos.exit_due is None and price:
             change = price / pos.entry_price - 1
-            if change >= cfg["take_profit"]:
-                pos.exit_due, pos.exit_reason = now + SELL_DELAY_S, "take profit"
-            elif change <= -cfg["stop_loss"]:
-                pos.exit_due, pos.exit_reason = now + SELL_DELAY_S, "stop loss"
-        if pos.exit_due is None and now - pos.opened >= cfg["max_hold_s"]:
-            pos.exit_due, pos.exit_reason = now, "time limit"
+            top = pos.peak_price / pos.entry_price - 1
+            if change <= -rule["stop"]:
+                pos.exit_due, pos.exit_part, pos.exit_reason = now + SELL_DELAY_S, 1.0, "stop loss"
+            elif "tp" in rule and not pos.took_profit and change >= rule["tp"]:
+                pos.exit_due, pos.exit_part, pos.exit_reason = now + SELL_DELAY_S, rule["tp_part"], "take profit"
+            elif ("trail" in rule and top >= rule["trail_from"]
+                  and (pos.took_profit or "tp" not in rule)
+                  and price <= pos.peak_price * (1 - rule["trail"])):
+                pos.exit_due, pos.exit_part, pos.exit_reason = now + SELL_DELAY_S, 1.0, "trailing stop"
+        if pos.exit_due is None and now - pos.opened >= max_hold:
+            pos.exit_due, pos.exit_part, pos.exit_reason = now, 1.0, "time limit"
         if pos.exit_due is not None and now >= pos.exit_due:
             self._sell(pos, price, now)
 
@@ -284,8 +337,14 @@ class PaperSniper:
         coin = self.coins.get(pos.mint)
         pool = coin.pool if coin else pos.pool
         exit_price = (price or 0) * (1 - SLIPPAGE)
+        part = pos.tokens_left if pos.exit_part >= 1 else pos.tokens_left * pos.exit_part
+        pos.proceeds_sol += max(0.0, part * exit_price * (1 - fee_for(pool)) - NETWORK_FEE_SOL)
+        pos.tokens_left -= part
         pos.exit_price = exit_price
-        pos.proceeds_sol = max(0.0, pos.tokens * exit_price * (1 - fee_for(pool)) - NETWORK_FEE_SOL)
+        pos.exit_due = None
+        if pos.exit_part < 1 and pos.tokens_left > 0:
+            pos.took_profit = True          # keep the rest and let the trailing stop handle it
+            return
         pos.closed = now
         self.open.remove(pos)
         self.closed.append(pos)
@@ -293,26 +352,61 @@ class PaperSniper:
     def close_all(self, now: float) -> None:
         for pos in list(self.open):
             coin = self.coins.get(pos.mint)
-            pos.exit_reason = pos.exit_reason or "end of run"
+            pos.exit_reason, pos.exit_part = "end of run", 1.0
             self._sell(pos, coin.price if coin else None, now)
+        for coin in self.coins.values():
+            self._record_peak(coin)
+        self.coins = {}
 
     def _forget_old(self, now: float) -> None:
         busy = {p.mint for p in self.open}
         for mint, coin in list(self.coins.items()):
-            if mint in busy or coin.wanted:
+            if mint in busy or coin.wanted or now < coin.track_until:
                 continue
             if now - max(coin.born, coin.graduated_at or 0) > 30:
+                self._record_peak(coin)
                 del self.coins[mint]
                 self.unsubscribe.append(mint)
+
+    def _record_peak(self, coin: Coin) -> None:
+        if coin.track_until and coin.launch_price and coin.peak_price:
+            self.peaks.append({"peak_x": coin.peak_price / coin.launch_price,
+                               "peak_mc_sol": coin.peak_price * SUPPLY,
+                               "peak_after_s": coin.peak_at - coin.born,
+                               "launch_mc_sol": coin.launch_price * SUPPLY})
+            coin.track_until = 0.0
 
     # -------------------------------------------------------------- report
     def summary(self) -> dict:
         out = {"sol_usd": self.sol_usd, "bet_usd": BET_USD, "stats": dict(self.stats),
                "skips": dict(sorted(self.skips.items(), key=lambda kv: -kv[1])), "strategies": {}}
         for name in STRATEGIES:
-            ps = [p for p in self.closed if p.strategy == name]
-            out["strategies"][name] = tally(ps, self.sol_usd)
+            out["strategies"][name] = {
+                rule: tally([p for p in self.closed if p.strategy == name and p.rule == rule], self.sol_usd)
+                for rule in EXIT_RULES}
+        out["peaks"] = peak_stats(self.peaks, self.sol_usd)
         return out
+
+
+def _median(xs):
+    xs = sorted(xs)
+    return xs[len(xs) // 2] if xs else 0.0
+
+
+def peak_stats(peaks: list[dict], sol_usd: float) -> dict:
+    n = len(peaks)
+    if not n:
+        return {"coins": 0}
+    xs = [p["peak_x"] for p in peaks]
+    return {"coins": n,
+            "median_launch_mc_usd": round(_median([p["launch_mc_sol"] for p in peaks]) * sol_usd),
+            "median_peak_mc_usd": round(_median([p["peak_mc_sol"] for p in peaks]) * sol_usd),
+            "median_peak_x": round(_median(xs), 2),
+            "median_peak_after_s": round(_median([p["peak_after_s"] for p in peaks])),
+            "pct_2x": round(100 * sum(x >= 2 for x in xs) / n, 1),
+            "pct_5x": round(100 * sum(x >= 5 for x in xs) / n, 1),
+            "pct_10x": round(100 * sum(x >= 10 for x in xs) / n, 1),
+            "pct_never_up": round(100 * sum(x <= 1.0001 for x in xs) / n, 1)}
 
 
 def tally(ps: list[Position], sol_usd: float) -> dict:
@@ -390,8 +484,8 @@ def save_run(summary: dict, positions: list[Position]) -> dict:
         d["pnl_sol"] = p.pnl_sol
         trades.append(d)
     (STATE / f"run-{day}.json").write_text(json.dumps({"summary": summary, "trades": trades}, indent=1))
-    totals = {name: {"trades": 0, "pnl_usd": 0.0, "wins": 0.0, "doubled": 0.0, "dead": 0.0}
-              for name in STRATEGIES}
+    totals: dict = {}
+    peaks: list[dict] = []
     runs = 0
     for f in sorted(STATE.glob("run-*.json")):
         try:
@@ -399,13 +493,13 @@ def save_run(summary: dict, positions: list[Position]) -> dict:
         except (OSError, ValueError, KeyError):
             continue
         runs += 1
-        for name, r in s["strategies"].items():
-            t = totals.setdefault(name, {"trades": 0, "pnl_usd": 0.0, "wins": 0.0, "doubled": 0.0, "dead": 0.0})
-            t["trades"] += r["trades"]
-            t["pnl_usd"] += r["pnl_usd"]
-            t["wins"] += r["win_pct"] * r["trades"] / 100
-            t["doubled"] += r["double_pct"] * r["trades"] / 100
-            t["dead"] += r["dead_pct"] * r["trades"] / 100
+        if s.get("peaks", {}).get("coins"):
+            peaks.append(s["peaks"])
+        for name, rules in s["strategies"].items():
+            for rule, r in rules.items():
+                t = totals.setdefault(name, {}).setdefault(rule, {"trades": 0, "pnl_usd": 0.0})
+                t["trades"] += r["trades"]
+                t["pnl_usd"] += r["pnl_usd"]
     return {"runs": runs, "strategies": totals}
 
 
@@ -416,18 +510,30 @@ def report(summary: dict, totals: dict, minutes: float) -> str:
     st = summary["stats"]
     lines = [f"🎯 <b>Paper sniper</b> (fake ${summary['bet_usd']:.0f} bets, {minutes:.0f} min watched)",
              f"{st['launches']:,} launches, {st['graduations']} graduations seen.", ""]
+    pk = summary.get("peaks") or {}
+    if pk.get("coins"):
+        lines += [f"<b>How high new coins went</b> ({pk['coins']} followed for 10 min)",
+                  f"  Typical: ${pk['median_launch_mc_usd']:,} at launch → top ${pk['median_peak_mc_usd']:,}"
+                  f" ({pk['median_peak_x']}x), {pk['median_peak_after_s']}s after launch",
+                  f"  Reached 2x {pk['pct_2x']:.0f}% · 5x {pk['pct_5x']:.0f}% · 10x {pk['pct_10x']:.0f}%"
+                  f" · never went up {pk['pct_never_up']:.0f}%", ""]
     for name, cfg in STRATEGIES.items():
-        r = summary["strategies"][name]
-        t = totals["strategies"].get(name, {})
-        line = f"<b>{cfg['label']}</b>\n  Today: {r['trades']} buys, {money(r['pnl_usd'])}"
-        if r["trades"]:
-            line += f" · won {r['win_pct']:.0f}% · 2x {r['double_pct']:.0f}% · ~zero {r['dead_pct']:.0f}%"
-        if totals["runs"] > 1 and t.get("trades"):
-            line += f"\n  All {totals['runs']} runs: {t['trades']} buys, {money(t['pnl_usd'])}"
-        lines.append(line)
+        rules = summary["strategies"][name]
+        buys = max((r["trades"] for r in rules.values()), default=0)
+        lines.append(f"<b>{cfg['label']}</b>: {buys} buys")
+        for rule, r in rules.items():
+            if not r["trades"]:
+                continue
+            line = (f"  {EXIT_RULES[rule]['label']}: {money(r['pnl_usd'])}"
+                    f" · won {r['win_pct']:.0f}% · ~zero {r['dead_pct']:.0f}%")
+            t = totals["strategies"].get(name, {}).get(rule, {})
+            if totals["runs"] > 1 and t.get("trades"):
+                line += f" · all {totals['runs']} runs {money(t['pnl_usd'])}"
+            lines.append(line)
+        lines.append("")
     if summary["skips"]:
         top = ", ".join(f"{k} ({v})" for k, v in list(summary["skips"].items())[:3])
-        lines += ["", f"Most common reasons to skip: {top}."]
+        lines.append(f"Top reasons the checks said no: {top}.")
     if st["graduated_no_price"]:
         lines.append(f"{st['graduated_no_price']} graduated coins had no price feed, so they were skipped.")
     lines += ["", "<i>Fake money only. Includes pump.fun fees, network fees and 1% slippage each way.</i>"]

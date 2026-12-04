@@ -32,13 +32,12 @@ def test_filtered_buys_good_coin_and_takes_profit():
     for i, who in enumerate(["w1", "w2", "w3"]):
         s.on_message(trade("A", "buy", who, 31 + i), 1003 + i)
     s.tick(1010)
-    pos = [p for p in s.open if p.strategy == "filtered"]
+    pos = [p for p in s.open if p.strategy == "filtered" and p.rule == "2x"]
     assert len(pos) == 1
     s.on_message(trade("A", "buy", "w4", 80), 1020)   # >2x
     s.tick(1020)
     s.tick(1022)
-    assert not s.open
-    p = s.closed[0]
+    p = next(p for p in s.closed if p.rule == "2x")
     assert p.exit_reason == "take profit"
     assert p.pnl_sol > 0
     # fees: buying and selling at the same price would lose money
@@ -63,12 +62,12 @@ def test_blind_buys_and_stop_loss_after_dump():
     s = make(rng=AlwaysBlind())
     s.on_message(create("A"), 1000)
     s.tick(1002)
-    assert [p.strategy for p in s.open] == ["blind"]
+    assert {p.strategy for p in s.open} == {"blind"}
     s.on_message(trade("A", "sell", "dev1", 5), 1003)
     s.tick(1003)
     s.on_message(trade("A", "sell", "x", 3), 1004)
     s.tick(1005)
-    closed = [p for p in s.closed if p.strategy == "blind"]
+    closed = [p for p in s.closed if p.strategy == "blind" and p.rule == "2x"]
     assert closed and closed[0].exit_reason == "stop loss"
     assert closed[0].pnl_sol < -0.8 * s.bet_sol   # sold 2s later, at the worse price
 
@@ -78,9 +77,9 @@ def test_graduated_waits_for_pumpswap_price():
     s.on_message({"txType": "migrate", "mint": "G", "pool": "pump-amm"}, 1000)
     s.on_message(trade("G", "buy", "w", 400, pool="pump-amm"), 1010)
     s.tick(1030)
-    assert [p.strategy for p in s.open] == ["graduated"]
+    assert {p.strategy for p in s.open} == {"graduated"}
     s.tick(1030 + 900)
-    assert s.closed[0].exit_reason == "time limit"
+    assert next(p for p in s.closed if p.rule == "2x").exit_reason == "time limit"
 
     s2 = make()
     s2.on_message({"txType": "migrate", "mint": "H", "pool": "pump-amm"}, 1000)
@@ -101,3 +100,33 @@ def test_no_new_buys_in_last_stretch_and_summary(tmp_path, monkeypatch):
     assert totals["runs"] == 1
     text = sniper.report(sm, totals, 60)
     assert "Paper sniper" in text
+
+
+def test_peaks_and_exit_rules_on_same_coin():
+    s = make(rng=AlwaysBlind())
+    s.on_message(create("A", mc=30), 1000)
+    s.tick(1002)
+    assert {p.rule for p in s.open} == set(sniper.EXIT_RULES)
+    s.on_message(trade("A", "buy", "w", 40), 1010)    # +33%: quick sells
+    s.tick(1010); s.tick(1012)
+    s.on_message(trade("A", "buy", "w", 75), 1020)    # 2.5x: 2x sells all, half sells half
+    s.tick(1020); s.tick(1022)
+    s.on_message(trade("A", "sell", "w", 45), 1030)   # 40% off the top: trailing stops fire
+    s.tick(1030); s.tick(1032)
+    by = {p.rule: p for p in s.closed if p.strategy == "blind"}
+    assert set(by) == set(sniper.EXIT_RULES)
+    assert by["2x"].pnl_sol > by["quick"].pnl_sol > 0
+    assert by["half"].exit_reason == "trailing stop" and by["half"].took_profit
+    s.close_all(1100)
+    pk = s.summary()["peaks"]
+    assert pk["coins"] == 1 and pk["median_peak_x"] == 2.5 and pk["median_peak_after_s"] == 20
+
+
+def test_filtered_skips_whale_holder():
+    s = make()
+    s.on_message(create("A", dev_buy=0), 1000)
+    s.on_message(trade("A", "buy", "whale", 40, tokens=120_000_000), 1003)
+    for who in ["w1", "w2", "w3"]:
+        s.on_message(trade("A", "buy", who, 41), 1005)
+    s.tick(1010)
+    assert s.skips.get("one wallet holds too much") == 1
