@@ -405,30 +405,30 @@ def save_run(summary: dict, sc: Scanner) -> dict:
     return tot
 
 
+def money(x: float, places: int = 2) -> str:
+    return f"{'+' if x > 0 else '-' if x < 0 else ''}${abs(x):,.{places}f}"
+
+
 def report(s: dict, tot: dict) -> str:
-    lines = [f"🔎 <b>Arbitrage scan</b> ({s['minutes']:.0f} min, pretend ${s['bet_usd']:.0f} trades, read-only)",
-             f"{s['sweeps']} price sweeps of {s.get('tokens_watched', 0)} tokens that trade in 2+ pools.", "",
-             f"Gaps that would pay after fees: {s['profitable_blips']}",
-             f"  Gone within {MIN_LAST_S:.0f}s (too fast for us): {s['blips_gone_fast']}",
-             f"  Lasted long enough to try: {s['catchable']} (paper profit ${s['catchable_profit_usd']:.2f})",
-             f"  Confirmed by Jupiter's own quote: {s['confirmed_by_jupiter']}"
-             f" (${s['confirmed_profit_usd']:.2f})"]
+    lines = [f"🔎 <b>Arbitrage scan</b> ({s['minutes']:.0f} min, pretend ${s['bet_usd']:.0f} trades, read-only)", ""]
     if s["jupiter_checks"]:
-        lines += ["", f"Jupiter round trips SOL→token→SOL: {s['jupiter_checks']} checked,"
-                      f" {s['jupiter_profitable']} made money. Typical result ${s['jupiter_median_usd']:+.3f},"
-                      f" best ${s['jupiter_best_usd']:+.3f}."]
-    elif s["jupiter_failed"]:
-        lines += ["", "Jupiter's free quotes weren't reachable this run, so nothing was double-checked."]
-    if s["top"]:
-        lines += ["", "<b>Biggest gaps that lasted</b>"]
-        for t in s["top"][:3]:
-            j = t.get("jupiter") or {}
-            jtxt = (f", Jupiter says ${j['profit_usd']:+.2f}" if j.get("ok") else "")
-            lines.append(f"  {t['symbol']} {t['route']}: ${t['net_usd']:.2f} for {t['lasted_s']:.0f}s{jtxt}")
+        lines += [f"<b>Real quotes (Jupiter)</b>: {s['jupiter_checks']} round trips SOL→token→SOL,"
+                  f" {s['jupiter_profitable']} would have made money.",
+                  f"  Typical result {money(s['jupiter_median_usd'], 3)}, best {money(s['jupiter_best_usd'], 3)}."]
+    else:
+        lines.append("Jupiter's free quotes weren't reachable this run, so nothing was double-checked.")
+    lines += ["", f"<b>Price-site gaps (DexScreener)</b>, {s.get('tokens_watched', 0)} tokens in 2+ pools,"
+                  f" {s['sweeps']} sweeps:",
+              f"  Looked profitable after fees: {s['profitable_blips']}"
+              f" ({s['blips_gone_fast']} gone within {MIN_LAST_S:.0f}s)",
+              f"  Real when Jupiter checked: {s['confirmed_by_jupiter']} of {s['catchable']}"
+              f" (${s['confirmed_profit_usd']:.2f} total)",
+              "  <i>Most of these are old prices on quiet pools, not real gaps.</i>"]
     if tot.get("runs", 0) > 1:
-        lines += ["", f"<b>All {tot['runs']} runs ({tot['minutes']:.0f} min)</b>: {tot['catchable']} catchable gaps,"
-                      f" {tot['confirmed_by_jupiter']} confirmed (${tot['confirmed_profit_usd']:.2f});"
-                      f" Jupiter round trips {tot['jupiter_profitable']}/{tot['jupiter_checks']} made money."]
+        lines += ["", f"<b>All {tot['runs']} runs ({tot['minutes']:.0f} min)</b>: Jupiter round trips"
+                      f" {tot['jupiter_profitable']}/{tot['jupiter_checks']} made money;"
+                      f" price-site gaps real {tot['confirmed_by_jupiter']}/{tot['catchable']}"
+                      f" (${tot['confirmed_profit_usd']:.2f})."]
     lines += ["", "<i>Nothing was bought. Includes pool fees, price impact and the network fee.</i>"]
     return "\n".join(lines)
 

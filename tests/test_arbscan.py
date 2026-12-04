@@ -53,7 +53,7 @@ def test_gap_must_last_to_count():
     assert s["catchable"] == 1
     assert s["confirmed_by_jupiter"] == 1
     text = report(s | {"minutes": 45}, {"runs": 1})
-    assert "Lasted long enough to try: 1" in text
+    assert "Real when Jupiter checked: 1 of 1" in text
 
 
 class FakeResp:
