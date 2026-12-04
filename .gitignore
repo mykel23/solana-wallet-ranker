@@ -7,3 +7,4 @@ __pycache__/
 worker/node_modules/
 worker/.dev.vars
 worker/.wrangler/
+sniper_state/

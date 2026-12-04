@@ -1,0 +1,56 @@
+# Paper sniper: watches pump.fun launches for an hour a day with FAKE money and
+# sends the results to Telegram. Nothing is ever bought. No Helius credits used.
+# Runs daily at 17:05 UTC (11:05 AM Chicago) until SNIPER_LAST_DAY, then stops by itself.
+# To run it now: Actions tab -> "Paper sniper" -> "Run workflow".
+name: Paper sniper
+
+on:
+  schedule:
+    - cron: "5 17 * * *"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Minutes to watch"
+        default: "60"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paper-sniper
+  cancel-in-progress: false
+
+jobs:
+  snipe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      # Only read from the ranker's saved state (for the Telegram chat ID).
+      - uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: state-none
+          restore-keys: state-
+      - uses: actions/cache/restore@v4
+        with:
+          path: sniper_state
+          key: sniper-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: sniper-
+      - name: Paper sniper
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.TELEGRAM_BOT }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SNIPER_WATCH_MINUTES: ${{ inputs.minutes || '60' }}
+          SNIPER_LAST_DAY: "2026-12-11"
+        run: python -m ranker.sniper
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: sniper_state
+          key: sniper-${{ github.run_id }}-${{ github.run_attempt }}
