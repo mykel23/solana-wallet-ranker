@@ -30,6 +30,7 @@ def main(argv: list[str]) -> int:
     tg = Telegram()
 
     chat_id = None
+    already = tg.webhook_url() == f"{base}/telegram"
     if not tg.webhook_url():
         try:
             chat_id = tg.chat_id()
@@ -54,6 +55,10 @@ def main(argv: list[str]) -> int:
         {"command": "menu", "description": "Show the menu buttons"},
         {"command": "help", "description": "What this bot does"},
     ])
+
+    if already:
+        log.info("bot was already connected: updated quietly, no welcome or test message")
+        return 0
 
     # a new Worker can take a few seconds to answer on its workers.dev address
     for attempt in range(6):
