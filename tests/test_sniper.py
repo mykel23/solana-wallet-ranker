@@ -84,6 +84,8 @@ def test_graduated_waits_for_pumpswap_price():
     s2 = make()
     s2.on_message({"txType": "migrate", "mint": "H", "pool": "pump-amm"}, 1000)
     s2.tick(1030)
+    assert not s2.open and s2.stats["graduated_no_price"] == 0   # still waiting
+    s2.tick(1091)
     assert not s2.open and s2.stats["graduated_no_price"] == 1
 
 
@@ -130,3 +132,24 @@ def test_filtered_skips_whale_holder():
         s.on_message(trade("A", "buy", who, 41), 1005)
     s.tick(1010)
     assert s.skips.get("one wallet holds too much") == 1
+
+
+def test_parse_trade_event_from_logs():
+    import base64, struct
+    mint = bytes(range(1, 33))
+    user = bytes(range(33, 65))
+    raw = (sniper.TRADE_EVENT + mint + struct.pack("<QQ?", 500_000_000, 17_000_000_000_000, True) + user
+           + struct.pack("<qQQQQ", 1_800_000_000, 35_000_000_000, 900_000_000_000_000, 5_000_000_000, 600_000_000_000_000))
+    logs = ["Program log: Instruction: Buy", "Program data: " + base64.b64encode(raw).decode(),
+            "Program data: " + base64.b64encode(b"\x01" * 200).decode()]
+    out = sniper.parse_trade_logs(logs)
+    assert len(out) == 1
+    t = out[0]
+    assert t["txType"] == "buy" and t["mint"] == sniper.b58(mint)
+    assert t["tokenAmount"] == 17_000_000
+    assert abs(t["marketCapSol"] - 35 / 900_000_000 * sniper.SUPPLY) < 1e-6
+
+
+def test_b58_matches_known_address():
+    # the System Program is 32 zero bytes
+    assert sniper.b58(bytes(32)) == "1" * 32

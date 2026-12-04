@@ -17,7 +17,9 @@ summary of the run plus the running total goes to Telegram.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
+import struct
 import logging
 import os
 import random
@@ -30,7 +32,11 @@ import requests
 
 log = logging.getLogger("sniper")
 
-FEED = "wss://pumpportal.fun/api/data"
+FEED = "wss://pumpportal.fun/api/data"      # launches + graduations (free)
+TRADES_RPC = os.environ.get("SNIPER_TRADES_WS", "wss://api.mainnet-beta.solana.com")  # free public node
+PUMP_PROGRAM = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
+TRADE_EVENT = bytes.fromhex("bddb7fd34ee661ee")   # pump.fun's TradeEvent tag in program logs
+DEXSCREENER = "https://api.dexscreener.com/tokens/v1/solana/"   # graduated coins' prices
 SUPPLY = 1_000_000_000          # every pump.fun coin has 1B tokens
 
 # ------------------------------------------------------------------ settings
@@ -65,7 +71,7 @@ EXIT_RULES = {
 }
 PEAK_WATCH_S = 600               # follow sampled launches 10 min to find their top
 
-BLIND_SAMPLE = 0.25              # blind wallet tries 1 in 4 launches (feed load)
+BLIND_SAMPLE = 0.5               # blind wallet tries 1 in 2 launches
 MAX_TRACKED = 600                # coins followed at once
 
 # filtered checks (all must pass at 10s)
@@ -90,6 +96,43 @@ def price_sol(msg: dict) -> float | None:
     except (TypeError, ValueError):
         return None
     return mc / SUPPLY if mc > 0 else None
+
+
+_B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+
+def b58(raw: bytes) -> str:
+    n = int.from_bytes(raw, "big")
+    out = ""
+    while n:
+        n, r = divmod(n, 58)
+        out = _B58[r] + out
+    return "1" * (len(raw) - len(raw.lstrip(b"\0"))) + out
+
+
+def parse_trade_logs(logs: list[str]) -> list[dict]:
+    """pump.fun TradeEvents from a transaction's logs, shaped like feed messages."""
+    out = []
+    for line in logs or []:
+        if not line.startswith("Program data: "):
+            continue
+        try:
+            raw = base64.b64decode(line[14:])
+        except ValueError:
+            continue
+        if len(raw) < 8 + 32 + 8 + 8 + 1 + 32 + 8 + 8 + 8 or raw[:8] != TRADE_EVENT:
+            continue
+        mint = b58(raw[8:40])
+        sol, tok, is_buy = struct.unpack_from("<QQ?", raw, 40)
+        user = b58(raw[57:89])
+        _ts, v_sol, v_tok = struct.unpack_from("<qQQ", raw, 89)
+        if not v_tok:
+            continue
+        price = (v_sol / 1e9) / (v_tok / 1e6)          # SOL per token
+        out.append({"txType": "buy" if is_buy else "sell", "mint": mint, "traderPublicKey": user,
+                    "tokenAmount": tok / 1e6, "solAmount": sol / 1e9,
+                    "marketCapSol": price * SUPPLY, "pool": "pump"})
+    return out
 
 
 @dataclass
@@ -195,6 +238,13 @@ class PaperSniper:
             self._on_create(m, now)
         elif kind in ("buy", "sell"):
             self._on_trade(m, now)
+        elif kind == "price":
+            coin = self.coins.get(m.get("mint"))
+            p = price_sol(m)
+            if coin and p:
+                coin.price, coin.last_trade = p, now
+                if now <= coin.track_until and p > coin.peak_price:
+                    coin.peak_price, coin.peak_at = p, now
         elif kind == "migrate" or (m.get("mint") and "pool" in m and kind is None):
             self._on_migrate(m, now)
 
@@ -228,6 +278,8 @@ class PaperSniper:
         if not coin:
             return
         self.stats["trades_seen"] += 1
+        if coin.graduated_at and m.get("pool") == "pump":
+            return                    # curve is closed; graduated prices come from PumpSwap
         p = price_sol(m)
         if p:
             coin.price = p
@@ -286,11 +338,13 @@ class PaperSniper:
         t0 = coin.graduated_at if strat == "graduated" else coin.born
         if now < t0 + cfg["entry_delay"]:
             return
+        if strat == "graduated" and (coin.price is None or coin.last_trade < coin.graduated_at):
+            if now < t0 + cfg["entry_delay"] + 60:
+                return                 # price sites can lag; wait up to a minute more
+            coin.wanted.discard(strat)
+            self.stats["graduated_no_price"] += 1
+            return
         coin.wanted.discard(strat)
-        if strat == "graduated":
-            if coin.price is None or coin.last_trade < coin.graduated_at:
-                self.stats["graduated_no_price"] += 1
-                return
         if now > self.stop_buying:
             return
         if strat == "filtered":
@@ -449,7 +503,7 @@ def sample(msg: dict) -> None:
         log.info("feed %s: %s", kind, json.dumps(msg)[:400])
 
 
-async def watch(sniper: PaperSniper, end: float) -> None:
+async def watch_launches(sniper: PaperSniper, end: float) -> None:
     import websockets
 
     while time.time() < end:
@@ -457,31 +511,94 @@ async def watch(sniper: PaperSniper, end: float) -> None:
             async with websockets.connect(FEED, ping_interval=20, max_size=2**22) as ws:
                 await ws.send(json.dumps({"method": "subscribeNewToken"}))
                 await ws.send(json.dumps({"method": "subscribeMigration"}))
-                if sniper.coins:
-                    await ws.send(json.dumps({"method": "subscribeTokenTrade", "keys": list(sniper.coins)}))
-                last_tick = 0.0
                 while time.time() < end:
                     try:
-                        raw = await asyncio.wait_for(ws.recv(), timeout=0.5)
-                        msg = json.loads(raw)
-                        if isinstance(msg, dict):
-                            sample(msg)
-                            sniper.on_message(msg, time.time())
+                        msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=1))
                     except asyncio.TimeoutError:
-                        pass
-                    now = time.time()
-                    if now - last_tick >= 0.25:
-                        sniper.tick(now)
-                        last_tick = now
-                    if sniper.subscribe:
-                        keys, sniper.subscribe = sniper.subscribe, []
-                        await ws.send(json.dumps({"method": "subscribeTokenTrade", "keys": keys}))
-                    if sniper.unsubscribe:
-                        keys, sniper.unsubscribe = sniper.unsubscribe, []
-                        await ws.send(json.dumps({"method": "unsubscribeTokenTrade", "keys": keys}))
+                        continue
+                    if isinstance(msg, dict):
+                        sample(msg)
+                        sniper.on_message(msg, time.time())
         except Exception as exc:  # noqa: BLE001 - reconnect on any feed problem
-            log.warning("feed dropped (%s), reconnecting", type(exc).__name__)
+            log.warning("launch feed dropped (%s), reconnecting", type(exc).__name__)
             await asyncio.sleep(3)
+
+
+async def watch_trades(sniper: PaperSniper, end: float) -> None:
+    """Every pump.fun bonding-curve trade, read from the program's logs."""
+    import websockets
+
+    sub = {"jsonrpc": "2.0", "id": 1, "method": "logsSubscribe",
+           "params": [{"mentions": [PUMP_PROGRAM]}, {"commitment": "processed"}]}
+    while time.time() < end:
+        try:
+            async with websockets.connect(TRADES_RPC, ping_interval=20, max_size=2**23) as ws:
+                await ws.send(json.dumps(sub))
+                while time.time() < end:
+                    try:
+                        msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=1))
+                    except asyncio.TimeoutError:
+                        continue
+                    value = ((msg.get("params") or {}).get("result") or {}).get("value") or {}
+                    if not value:
+                        if "error" in msg:
+                            log.warning("trade feed: %s", json.dumps(msg)[:300])
+                        continue
+                    sniper.stats["trade_txs"] = sniper.stats.get("trade_txs", 0) + 1
+                    if value.get("err"):
+                        continue
+                    now = time.time()
+                    for t in parse_trade_logs(value.get("logs") or []):
+                        sniper.on_message(t, now)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("trade feed dropped (%s), reconnecting", type(exc).__name__)
+            await asyncio.sleep(3)
+
+
+async def watch_graduated(sniper: PaperSniper, end: float) -> None:
+    """Prices of graduated coins on PumpSwap, from DexScreener (free, 300 calls/min)."""
+    loop = asyncio.get_running_loop()
+    session = requests.Session()
+    while time.time() < end:
+        await asyncio.sleep(3)
+        mints = [c.mint for c in sniper.coins.values() if c.graduated_at][:30]
+        if not mints:
+            continue
+        try:
+            r = await loop.run_in_executor(None, lambda: session.get(DEXSCREENER + ",".join(mints), timeout=10))
+            pairs = r.json() if r.status_code == 200 else []
+        except Exception as exc:  # noqa: BLE001
+            log.warning("DexScreener failed (%s)", type(exc).__name__)
+            continue
+        best: dict[str, dict] = {}
+        for pair in pairs if isinstance(pairs, list) else []:
+            mint = (pair.get("baseToken") or {}).get("address")
+            if (pair.get("quoteToken") or {}).get("symbol") not in ("SOL", "WSOL") or mint not in mints:
+                continue
+            liq = (pair.get("liquidity") or {}).get("usd") or 0
+            if mint not in best or liq > ((best[mint].get("liquidity") or {}).get("usd") or 0):
+                best[mint] = pair
+        now = time.time()
+        for mint, pair in best.items():
+            try:
+                p = float(pair.get("priceNative") or 0)
+            except ValueError:
+                continue
+            if p > 0:
+                sniper.on_message({"txType": "price", "mint": mint, "marketCapSol": p * SUPPLY}, now)
+
+
+async def ticker(sniper: PaperSniper, end: float) -> None:
+    while time.time() < end:
+        sniper.tick(time.time())
+        sniper.subscribe.clear()
+        sniper.unsubscribe.clear()
+        await asyncio.sleep(0.25)
+
+
+async def watch(sniper: PaperSniper, end: float) -> None:
+    await asyncio.gather(watch_launches(sniper, end), watch_trades(sniper, end),
+                         watch_graduated(sniper, end), ticker(sniper, end))
 
 
 def save_run(summary: dict, positions: list[Position]) -> dict:
