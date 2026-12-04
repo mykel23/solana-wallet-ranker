@@ -1,0 +1,31 @@
+"""Build fake Solana transactions shaped like getTransaction(jsonParsed)."""
+LAMPORTS = 1_000_000_000
+WSOL = "So11111111111111111111111111111111111111112"
+
+
+def tb(owner, mint, amount, decimals=6, index=1):
+    return {"accountIndex": index, "mint": mint, "owner": owner,
+            "uiTokenAmount": {"amount": str(int(amount * 10 ** decimals)), "decimals": decimals,
+                              "uiAmount": amount if amount else None}}
+
+
+def tx(wallet, mint, token_before, token_after, sol_change, slot=100, ts=1_700_000_000,
+       sig="sig", err=None, extra_keys=("Pool111",), wsol_change=0.0):
+    pre_sol = 10 * LAMPORTS
+    post_sol = pre_sol + int(sol_change * LAMPORTS)
+    pre_tb, post_tb = [], []
+    if token_before:
+        pre_tb.append(tb(wallet, mint, token_before))
+    if token_after:
+        post_tb.append(tb(wallet, mint, token_after))
+    if wsol_change:
+        pre_tb.append(tb(wallet, WSOL, 5.0, 9, 2))
+        post_tb.append(tb(wallet, WSOL, 5.0 + wsol_change, 9, 2))
+    keys = [{"pubkey": wallet, "signer": True}] + [{"pubkey": k, "signer": False} for k in extra_keys]
+    return {
+        "slot": slot, "blockTime": ts,
+        "transaction": {"signatures": [sig], "message": {"accountKeys": keys}},
+        "meta": {"err": err, "preBalances": [pre_sol] + [0] * len(extra_keys),
+                 "postBalances": [post_sol] + [0] * len(extra_keys),
+                 "preTokenBalances": pre_tb, "postTokenBalances": post_tb},
+    }

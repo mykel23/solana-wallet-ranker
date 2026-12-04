@@ -1,0 +1,118 @@
+# Puts the Telegram menu bot (worker/) on Cloudflare and connects Telegram to it.
+# Runs by itself when the bot's code changes, once a day as a safety net, or by
+# hand: Actions tab -> "Deploy Telegram bot" -> "Run workflow".
+# Needs GitHub secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID
+# (plus TELEGRAM_BOT_TOKEN). If they're missing it skips without failing.
+name: Deploy Telegram bot
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "worker/**"
+      - "ranker/connect_bot.py"
+      - ".github/workflows/deploy-bot.yml"
+  schedule:
+    - cron: "41 11 * * *"   # daily; quick no-op once the bot is connected
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ranker-state
+  cancel-in-progress: false
+
+env:
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+  TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+  HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+  TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+  WORKER_NAME: solana-wallet-ranker-bot
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check what's needed
+        id: check
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$TELEGRAM_BOT_TOKEN" ]; then
+            echo "::notice::Cloudflare secrets not saved yet, so the menu bot isn't deployed. Alerts still arrive in Telegram."
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          hook=$(curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getWebhookInfo" | jq -r '.result.url // ""')
+          if [ "${{ github.event_name }}" = "schedule" ] && [[ "$hook" == *"/telegram" ]]; then
+            echo "::notice::Menu bot already connected. Nothing to do."
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.go == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.go == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - name: Install
+        if: steps.check.outputs.go == 'true'
+        working-directory: worker
+        run: npm ci
+
+      - name: Storage for the bot (created the first time)
+        if: steps.check.outputs.go == 'true'
+        working-directory: worker
+        run: |
+          api="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}"
+          auth=(-H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/json")
+          id=$(curl -s "${auth[@]}" "$api/storage/kv/namespaces?per_page=100" \
+               | jq -r --arg t "$WORKER_NAME" '.result[]? | select(.title==$t) | .id' | head -1)
+          if [ -z "$id" ]; then
+            resp=$(curl -s "${auth[@]}" -X POST "$api/storage/kv/namespaces" -d "{\"title\":\"$WORKER_NAME\"}")
+            id=$(echo "$resp" | jq -r '.result.id // ""')
+            [ -n "$id" ] || { echo "::error::Couldn't create storage: $(echo "$resp" | jq -c '.errors')"; exit 1; }
+          fi
+          sed -i "s/REPLACED_BY_DEPLOY_WORKFLOW/$id/" wrangler.toml
+
+      - name: Deploy to Cloudflare
+        if: steps.check.outputs.go == 'true'
+        working-directory: worker
+        run: |
+          npx wrangler deploy
+          printf '%s' "$TELEGRAM_BOT_TOKEN" | npx wrangler secret put TELEGRAM_BOT_TOKEN
+
+      - name: Find the bot's address
+        if: steps.check.outputs.go == 'true'
+        id: url
+        run: |
+          sub=$(curl -s -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+                "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/subdomain" \
+                | jq -r '.result.subdomain // ""')
+          [ -n "$sub" ] || { echo "::error::No workers.dev address on this Cloudflare account."; exit 1; }
+          echo "url=https://${WORKER_NAME}.${sub}.workers.dev" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.go == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+      - if: steps.check.outputs.go == 'true'
+        run: pip install -r requirements.txt
+      - uses: actions/cache/restore@v4
+        if: steps.check.outputs.go == 'true'
+        with:
+          path: state
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: state-
+      - name: Connect Telegram to the bot
+        if: steps.check.outputs.go == 'true'
+        run: python -m ranker.connect_bot "${{ steps.url.outputs.url }}"
+      - uses: actions/cache/save@v4
+        if: always() && steps.check.outputs.go == 'true'
+        with:
+          path: state
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}

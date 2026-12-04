@@ -1,0 +1,112 @@
+"""Turn raw Solana transactions into simple buy/sell events.
+
+Works from balance changes, not from any one DEX's instruction format, so it
+covers pump.fun, PumpSwap, Raydium, Meteora, Jupiter routes and so on.
+A swap is: the wallet's balance of one token goes up while its SOL goes down
+(buy), or the other way round (sell). SOL figures include network fees and
+tips, because they come from the wallet's real SOL balance change.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, asdict
+
+WSOL = "So11111111111111111111111111111111111111112"
+STABLES = {
+    "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",  # USDC
+    "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BnZBVNb",  # USDT
+}
+LAMPORTS = 1_000_000_000
+# SOL moves smaller than this are fees/rent, not a trade.
+DUST_SOL = 0.003
+
+
+@dataclass
+class Swap:
+    signature: str
+    slot: int
+    ts: int
+    wallet: str
+    mint: str
+    side: str          # "buy", "sell", "transfer_in", "transfer_out"
+    tokens: float      # token amount (positive)
+    sol: float         # SOL paid or received (positive), fees included
+
+    def to_dict(self):
+        return asdict(self)
+
+
+def _account_keys(tx: dict) -> list[str]:
+    msg = (tx.get("transaction") or {}).get("message") or {}
+    keys = []
+    for k in msg.get("accountKeys") or []:
+        keys.append(k["pubkey"] if isinstance(k, dict) else k)
+    # jsonParsed already lists lookup-table accounts; plain json does not.
+    loaded = (tx.get("meta") or {}).get("loadedAddresses") or {}
+    if loaded and len(keys) < len((tx.get("meta") or {}).get("preBalances") or []):
+        keys += list(loaded.get("writable") or []) + list(loaded.get("readonly") or [])
+    return keys
+
+
+def signer(tx: dict) -> str | None:
+    keys = _account_keys(tx)
+    return keys[0] if keys else None
+
+
+def _token_deltas(meta: dict, wallet: str) -> dict[str, float]:
+    totals: dict[str, float] = {}
+    for sign, field in ((-1, "preTokenBalances"), (1, "postTokenBalances")):
+        for b in meta.get(field) or []:
+            if b.get("owner") != wallet:
+                continue
+            ui = b.get("uiTokenAmount") or {}
+            amt = ui.get("uiAmount")
+            if amt is None:
+                try:
+                    amt = int(ui.get("amount", "0")) / (10 ** int(ui.get("decimals", 0)))
+                except (TypeError, ValueError):
+                    amt = 0.0
+            totals[b["mint"]] = totals.get(b["mint"], 0.0) + sign * float(amt)
+    return totals
+
+
+def parse_swap(tx: dict, wallet: str | None = None, mint: str | None = None) -> Swap | None:
+    """Return the wallet's swap in this transaction, or None.
+
+    wallet defaults to the fee payer. If mint is given, only that token counts.
+    """
+    meta = tx.get("meta") or {}
+    if meta.get("err") is not None:
+        return None
+    keys = _account_keys(tx)
+    if not keys:
+        return None
+    wallet = wallet or keys[0]
+    try:
+        idx = keys.index(wallet)
+    except ValueError:
+        idx = None
+    pre, post = meta.get("preBalances") or [], meta.get("postBalances") or []
+    sol = 0.0
+    if idx is not None and idx < len(pre) and idx < len(post):
+        sol = (post[idx] - pre[idx]) / LAMPORTS
+    deltas = _token_deltas(meta, wallet)
+    sol += deltas.pop(WSOL, 0.0)          # wrapped SOL is SOL
+    if any(abs(deltas.get(s, 0.0)) > 0 for s in STABLES):
+        return None                       # stablecoin trade, skip
+    moved = {m: d for m, d in deltas.items() if abs(d) > 0}
+    if mint is not None:
+        moved = {m: d for m, d in moved.items() if m == mint}
+    if len(moved) != 1:
+        return None                       # nothing, or a multi-token shuffle
+    (m, d), = moved.items()
+    if d > 0 and sol < -DUST_SOL:
+        side = "buy"
+    elif d < 0 and sol > DUST_SOL:
+        side = "sell"
+    elif d > 0:
+        side = "transfer_in"
+    else:
+        side = "transfer_out"
+    sig = ((tx.get("transaction") or {}).get("signatures") or [""])[0]
+    return Swap(signature=sig, slot=int(tx.get("slot") or 0), ts=int(tx.get("blockTime") or 0),
+                wallet=wallet, mint=m, side=side, tokens=abs(d), sol=abs(sol))

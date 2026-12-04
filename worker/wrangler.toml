@@ -1,0 +1,17 @@
+# Cloudflare Worker for the wallet ranker's Telegram bot (instant buttons and menu).
+# Nothing in this file is secret. The bot token is stored as a Cloudflare secret
+# by the "Deploy Telegram bot" GitHub workflow, copied from your GitHub secrets.
+
+name = "solana-wallet-ranker-bot"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# Where the latest ranking and your chat are kept. The deploy workflow fills in
+# the id (it creates the storage the first time).
+[[kv_namespaces]]
+binding = "RANKER"
+id = "REPLACED_BY_DEPLOY_WORKFLOW"
+
+[observability]
+enabled = true
