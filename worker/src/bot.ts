@@ -98,7 +98,7 @@ export async function handleUpdate(env: Env, update: TelegramUpdate): Promise<vo
 }
 
 export interface IngestBody {
-  kind: "ranking" | "test" | "hello" | "backtest";
+  kind: "ranking" | "test" | "hello" | "backtest" | "message";
   data?: Record<string, unknown>;
   chat_id?: number | string | null;
 }
@@ -127,6 +127,9 @@ export async function handleIngest(env: Env, body: IngestBody): Promise<{ sent: 
   } else if (body.kind === "backtest") {
     const s = backtestScreen(body.data as unknown as Backtest);
     await send(env, owner, s.text, inline(s.buttons));
+  } else if (body.kind === "message") {
+    const text = String((body.data as { text?: unknown } | undefined)?.text ?? "").slice(0, 4000);
+    if (text) await send(env, owner, text);
   } else if (body.kind === "ranking") {
     const s = topScreen(body.data as unknown as Latest);
     await send(env, owner, s.text, inline(s.buttons));

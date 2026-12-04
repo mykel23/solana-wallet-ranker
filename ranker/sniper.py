@@ -438,6 +438,17 @@ def sol_price() -> float:
     raise RuntimeError("couldn't get the SOL price")
 
 
+_samples: dict[str, int] = {}
+
+
+def sample(msg: dict) -> None:
+    """Log the first few messages of each kind, so feed changes are easy to spot."""
+    kind = str(msg.get("txType") or ("message" if "message" in msg else "other"))
+    if _samples.get(kind, 0) < 2:
+        _samples[kind] = _samples.get(kind, 0) + 1
+        log.info("feed %s: %s", kind, json.dumps(msg)[:400])
+
+
 async def watch(sniper: PaperSniper, end: float) -> None:
     import websockets
 
@@ -454,6 +465,7 @@ async def watch(sniper: PaperSniper, end: float) -> None:
                         raw = await asyncio.wait_for(ws.recv(), timeout=0.5)
                         msg = json.loads(raw)
                         if isinstance(msg, dict):
+                            sample(msg)
                             sniper.on_message(msg, time.time())
                     except asyncio.TimeoutError:
                         pass
@@ -563,9 +575,10 @@ def main() -> int:
         text = "🔧 <b>Short check run</b> (not counted in the week's totals)\n" + text
     print(text)
     if os.environ.get("TELEGRAM_BOT_TOKEN"):
-        from .telegram import Telegram, TelegramError
+        from .notify import deliver_text
+        from .telegram import TelegramError
         try:
-            Telegram().send(text)
+            deliver_text(text)
         except TelegramError as exc:
             print(f"::error::{exc}")
             return 1

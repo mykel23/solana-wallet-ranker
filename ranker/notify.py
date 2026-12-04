@@ -76,6 +76,16 @@ def deliver(kind: str, data: dict, tg: Telegram | None = None) -> str:
     return "direct"
 
 
+def deliver_text(text: str, tg: Telegram | None = None) -> str:
+    """Send a ready-made HTML message, through the bot if it's connected."""
+    tg = tg or Telegram()
+    base = bot_base_url(tg)
+    if base and send_to_bot(tg, base, "message", {"text": text}):
+        return "bot"
+    tg.send(text)
+    return "direct"
+
+
 def test_message(data: dict) -> str:
     stamp = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(data.get("ts") or time.time()))
     lines = ["✅ <b>Test alert from your Solana wallet ranker</b>", "",
@@ -93,4 +103,4 @@ def backtest_message(r: dict) -> str:
     return "\n".join(lines)
 
 
-__all__ = ["deliver", "derived_secret", "send_to_bot", "test_message", "TelegramError"]
+__all__ = ["deliver", "deliver_text", "derived_secret", "send_to_bot", "test_message", "TelegramError"]

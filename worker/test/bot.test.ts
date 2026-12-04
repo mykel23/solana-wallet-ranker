@@ -151,3 +151,13 @@ describe("backtest", () => {
     expect(screenFor("/backtest", latest, bt as any)).toMatchObject({ text: expect.stringContaining("85") });
   });
 });
+
+describe("plain message", () => {
+  it("is passed straight to the owner", async () => {
+    const env = fakeEnv();
+    const calls = mockTelegram();
+    await handleIngest(env, { kind: "message", data: { text: "🎯 <b>Paper sniper</b>" }, chat_id: 42 });
+    expect(calls[0].body.text).toBe("🎯 <b>Paper sniper</b>");
+    expect(calls[0].body.chat_id).toBe(42);
+  });
+});
