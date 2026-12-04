@@ -54,6 +54,13 @@ def load_swaps(helius: Helius, wallet: str, since: int) -> list[Swap]:
     """Wallet's swaps since `since`, fetching only what isn't cached yet."""
     name = f"{HISTORY_DIR}/{wallet}.json"
     cached = state.load(name)
+    if cached.get("bot"):
+        return []
+    if not cached:
+        times = helius.recent_times(wallet)            # cheap look first: skip bots
+        if times and len(times) >= 1000 and (max(times) - min(times)) < config.BACKTEST_BOT_SKIP_DAYS * 86400:
+            state.save(name, {"bot": True, "until": int(time.time())})
+            return []
     if cached and cached.get("from", 1 << 62) <= since:
         swaps = [Swap(**s) for s in cached.get("swaps", [])]
         fetch_from, start = cached["until"], cached["from"]        # only what's new
@@ -61,8 +68,6 @@ def load_swaps(helius: Helius, wallet: str, since: int) -> list[Swap]:
         swaps, fetch_from, start = [], since, since
     txs = helius.transactions_for_address(wallet, config.BACKTEST_TXS_PER_WALLET, oldest_first=False,
                                           include_token_accounts=True, since_ts=fetch_from)
-    if not swaps and len(txs) >= config.BACKTEST_TXS_PER_WALLET:
-        start = min(t.get("blockTime") or since for t in txs)     # very active: history is shorter
     seen = {s.signature for s in swaps}
     for t in txs:
         s = parse_swap(t, wallet=wallet)
@@ -204,6 +209,8 @@ def run(send: bool = True) -> dict:
             histories[w] = load_swaps(helius, w, since)
             if histories[w]:
                 spans.append((now - histories[w][0].ts) / 86400)
+            else:
+                spans.append(-1)                               # bot, skipped
         log.info("histories loaded, %d credits so far; days of history per wallet: %s", helius.credits_used,
                  sorted(round(x) for x in spans))
         for ws in weeks:                                        # newest week first
@@ -254,6 +261,8 @@ def run(send: bool = True) -> dict:
             f"Fees: about ${2 * config.COPY_FIXED_FEE_SOL * sol_usd:.2f} per round trip, so a $5 bet starts "
             f"{100 * 2 * config.COPY_FIXED_FEE_SOL * sol_usd / 5:.0f}% down.",
             "Wallet pool comes from recent runner tokens, which can flatter results a little.",
+            f"Wallets were picked from their last {config.BACKTEST_LOOKBACK_DAYS} days before each week "
+            "(most early buyers are only days or weeks old).",
             "Weeks with no qualifying wallets count as $0.",
             f"{sum(c['held'] for c in copied)} copies were coins the wallet never sold; "
             "those are valued a week later (dead coin = total loss).",

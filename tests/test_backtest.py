@@ -21,7 +21,7 @@ def history(start, n, spent=1, got=1.5, gap=86400 // 2, wallet=W):
 
 def test_picks_use_only_the_past():
     week = T0 + 30 * 86400
-    good_before = history(week - 10 * 86400, 12)                      # great before the week
+    good_before = history(week - 5 * 86400 + 60, 10)                  # great just before the week
     good_only_after = history(week + 3600, 12, wallet="Later")         # great only during the week
     picks = backtest.pick_wallets({W: good_before, "Later": good_only_after}, week)
     assert picks == [W]

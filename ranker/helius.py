@@ -97,6 +97,15 @@ class Helius:
                     raise
         return self._fallback(address, limit, oldest_first)
 
+    def recent_times(self, address: str) -> list[int] | None:
+        """Block times of up to 1,000 newest transactions (10 credits, no details)."""
+        if self._gtfa_supported is False:
+            return None
+        opts = {"transactionDetails": "signatures", "sortOrder": "desc", "limit": 1000,
+                "filters": {"status": "succeeded"}}
+        res = self._rpc("getTransactionsForAddress", [address, opts], credits=10)
+        return [d.get("blockTime") or 0 for d in (res or {}).get("data") or []]
+
     def transactions_after(self, address: str, ts: int, limit: int = 10) -> list[dict] | None:
         """First few successful transactions touching `address` at or after `ts`.
 

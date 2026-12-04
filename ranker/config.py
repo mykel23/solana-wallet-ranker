@@ -73,12 +73,13 @@ TOP_WALLETS_IN_ALERT = 10
 
 # ---------------------------------------------------------------- backtest
 # Walk-forward: for each test week, pick wallets using only their trades from
-# the 2 weeks before it, then copy their trades during that week.
+# the days before it, then copy their trades during that week.
 # Run by hand (Actions -> Backtest). Everything fetched is cached, so a re-run
 # only pays for new data.
 BACKTEST_WEEKS = 13                   # about 3 months
-BACKTEST_LOOKBACK_DAYS = 14
-BACKTEST_WALLET_POOL = 60             # discovered wallets whose history is read
+BACKTEST_LOOKBACK_DAYS = 5           # most early buyers are wallets only days old
+BACKTEST_WALLET_POOL = 150            # discovered wallets considered
+BACKTEST_BOT_SKIP_DAYS = 2            # 1,000+ transactions inside this many days = bot: don't fetch
 BACKTEST_TXS_PER_WALLET = 3000       # up to ~300 credits per wallet
 BACKTEST_PICKS_PER_WEEK = 8           # wallets copied each week
 BACKTEST_MAX_TRADES_PER_WALLET_WEEK = 10
