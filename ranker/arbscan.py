@@ -44,6 +44,7 @@ MIN_LAST_S = float(os.environ.get("ARB_MIN_LAST_S", "5"))   # catchable = still 
 MIN_POLLS = 2                       # ...and seen in at least this many sweeps
 NETWORK_FEE_SOL = 0.0003            # one atomic arbitrage transaction, base + priority fee
 MAX_TOKENS = 45
+MAX_GAP = 0.15                      # pools priced 15%+ away from the token's middle price are ignored
 POOLS_PER_TOKEN = 4                 # busiest pools per token we compare
 
 SOL = "So11111111111111111111111111111111111111112"
@@ -119,6 +120,11 @@ def best_gap(pairs: list[dict], mint: str, bet_usd: float, network_usd: float) -
         if price <= 0 or liq < MIN_LIQ_USD:
             continue
         pools.append((price, liq, p))
+    if len(pools) < 2:
+        return None
+    # A pool priced far from the others is bad data (a broken or spoofed pool), not a gap.
+    mid = sorted(p for p, _, _ in pools)[len(pools) // 2]
+    pools = [x for x in pools if abs(x[0] / mid - 1.0) <= MAX_GAP]
     if len(pools) < 2:
         return None
     best = None
@@ -452,9 +458,10 @@ def main() -> int:
         text = "🔧 <b>Short check run</b> (not counted)\n" + text
     print(text)
     if os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("ARB_TELEGRAM", "1") == "1":
-        from .telegram import Telegram, TelegramError
+        from .notify import deliver_text
+        from .telegram import TelegramError
         try:
-            Telegram().send(text)
+            deliver_text(text)
         except TelegramError as exc:
             print(f"::error::{exc}")
             return 1

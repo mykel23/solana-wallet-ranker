@@ -101,3 +101,8 @@ def test_pool_discovery_then_prices(monkeypatch):
     assert len(by_mint[MINT]) == 2
     g = best_gap(by_mint[MINT], MINT, 50, 0.05)
     assert (g.buy_pool, g.sell_pool) == ("big", "small")
+
+
+def test_wildly_mispriced_pool_is_ignored():
+    g = best_gap([pool("a", 1.0), pool("b", 1.01), pool("broken", 4000.0)], MINT, 50, 0.05)
+    assert g.sell_pool == "b"
