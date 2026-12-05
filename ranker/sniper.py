@@ -37,6 +37,7 @@ TRADES_RPC = os.environ.get("SNIPER_TRADES_WS", "wss://api.mainnet-beta.solana.c
 PUMP_PROGRAM = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
 TRADE_EVENT = bytes.fromhex("bddb7fd34ee661ee")   # pump.fun's TradeEvent tag in program logs
 DEXSCREENER = "https://api.dexscreener.com/tokens/v1/solana/"   # graduated coins' prices
+MIN_POOL_LIQ_USD = 3000          # the real graduated pool starts with ~$10k
 SUPPLY = 1_000_000_000          # every pump.fun coin has 1B tokens
 
 # ------------------------------------------------------------------ settings
@@ -594,6 +595,8 @@ async def watch_graduated(sniper: PaperSniper, end: float) -> None:
                     or (pair.get("quoteToken") or {}).get("symbol") not in ("SOL", "WSOL")):
                 continue
             liq = (pair.get("liquidity") or {}).get("usd") or 0
+            if liq < MIN_POOL_LIQ_USD:
+                continue          # anyone can open a tiny side pool with a junk price
             if mint not in best or liq > ((best[mint].get("liquidity") or {}).get("usd") or 0):
                 best[mint] = pair
         now = time.time()
