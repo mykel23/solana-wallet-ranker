@@ -4,6 +4,7 @@ Reads only. It never signs or sends a transaction.
 """
 from __future__ import annotations
 
+import atexit
 import logging
 import os
 import re
@@ -31,6 +32,22 @@ class HeliusError(RuntimeError):
     pass
 
 
+_clients: list = []
+
+
+def _record_usage() -> None:
+    """When the job ends, add the credits it used to the permanent ledger."""
+    import sys
+    if "pytest" in sys.modules:
+        return
+    total = sum(c.credits_used for c in _clients)
+    try:
+        from .ledger import record_helius_credits
+        record_helius_credits(total)
+    except Exception as exc:  # noqa: BLE001 - never fail a run over bookkeeping
+        log.warning("couldn't record Helius usage (%s)", exc)
+
+
 class Helius:
     def __init__(self, api_key: str | None = None, max_credits: int = config.MAX_CREDITS_PER_RUN,
                  session: requests.Session | None = None):
@@ -42,6 +59,9 @@ class Helius:
         self.credits_used = 0
         self._last_call = 0.0
         self._gtfa_supported: bool | None = None  # getTransactionsForAddress
+        if not _clients:
+            atexit.register(_record_usage)
+        _clients.append(self)
 
     # ------------------------------------------------------------ plumbing
     def _rpc(self, method: str, params: list, credits: int):

@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write   # only to log Helius credits used on the bot-data branch
 
 concurrency:
   group: ranker-state        # one run at a time, so saved state never clashes

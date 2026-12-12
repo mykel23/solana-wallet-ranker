@@ -45,7 +45,7 @@ SUPPLY = 1_000_000_000          # every pump.fun coin has 1B tokens
 # ------------------------------------------------------------------ settings
 BET_USD = 5.0
 WATCH_MINUTES = float(os.environ.get("SNIPER_WATCH_MINUTES", "60"))
-STOP_BUYING_BEFORE_END_MIN = min(15.0, WATCH_MINUTES / 4)  # last stretch: only selling
+STOP_BUYING_BEFORE_END_MIN = min(11.0, WATCH_MINUTES / 4)  # last stretch: only selling (max hold is 10 min)
 
 NETWORK_FEE_SOL = 0.0003         # base + priority fee per transaction
 CURVE_FEE = 0.0125               # pump.fun fee per side on the bonding curve
@@ -647,10 +647,69 @@ async def ticker(sniper: PaperSniper, end: float) -> None:
         await asyncio.sleep(0.25)
 
 
-async def watch(sniper: PaperSniper, end: float) -> None:
+async def watch(sniper: PaperSniper, end: float, extra=()) -> None:
     await asyncio.gather(watch_launches(sniper, end),
                          *(watch_trades(sniper, end, u.strip()) for u in TRADES_RPCS if u.strip()),
-                         watch_graduated(sniper, end), ticker(sniper, end))
+                         watch_graduated(sniper, end), ticker(sniper, end), *extra)
+
+
+class HourlyReporter:
+    """At each clock hour: save that hour's trades for good and message Telegram."""
+
+    def __init__(self, sniper: PaperSniper, run_id: str, send: bool):
+        self.sniper, self.run_id, self.send = sniper, run_id, send
+        self.seg_start = sniper.start
+        self.done = 0
+        self.launches = 0
+        self.drops = 0
+
+    def flush(self, now: float) -> None:
+        from . import ledger
+        from . import sniper_records as rec
+
+        sn = self.sniper
+        closed = sn.closed[self.done:]
+        self.done += len(closed)
+        first_rule = next(iter(EXIT_RULES))
+        buys = sum(1 for p in sn.open + sn.closed
+                   if p.rule == first_rule and self.seg_start <= p.opened < now)
+        launches, self.launches = sn.stats["launches"] - self.launches, sn.stats["launches"]
+        drops_now = sum((sn.stats.get("feed_drops") or {}).values())
+        drops, self.drops = drops_now - self.drops, drops_now
+        rows = [rec.trade_row(p, sn.sol_usd, self.run_id) for p in closed]
+        c = rec.chi(self.seg_start)
+        hour = {"hour_start_utc": time.strftime("%Y-%m-%d %H:%M", time.gmtime(self.seg_start)),
+                "day": rec.DAYS[c.weekday()], "hour": c.hour, "date_chicago": c.strftime("%Y-%m-%d"),
+                "minutes": round((now - self.seg_start) / 60, 1), "launches": launches, "buys": buys,
+                "closed": len(rows), "pnl_usd": round(sum(float(r["pnl_usd"]) for r in rows), 4),
+                "wins": sum(float(r["pnl_usd"]) > 0 for r in rows), "feed_drops": drops, "run_id": self.run_id}
+        all_trades = rows
+        if ledger.checkout() is not None:
+            ledger.append_csv(rec.TRADES_CSV, rec.TRADE_COLS, rows)
+            ledger.append_csv(rec.HOURS_CSV, rec.HOUR_COLS, [hour])
+            all_trades = ledger.read_csv(rec.TRADES_CSV)
+            (ledger.DIR / rec.FINDINGS_MD).write_text(
+                rec.findings(all_trades, ledger.read_csv(rec.HOURS_CSV), now))
+            ledger.push(f"Paper sniper: {hour['date_chicago']} {rec.hour_label(c.hour)} Chicago, "
+                        f"{len(rows)} trades, {rec.money(hour['pnl_usd'])}")
+        log.info("hour %s: %s", hour["hour_start_utc"], json.dumps(hour))
+        if self.send and hour["minutes"] >= 20:
+            text = rec.hourly_message(self.seg_start, now, rows, buys, launches, all_trades, rec.usage_line(now))
+            try:
+                from .notify import deliver_text
+                deliver_text(text)
+            except Exception as exc:  # noqa: BLE001 - keep watching even if Telegram hiccups
+                log.warning("hourly message not sent (%s)", exc)
+        self.seg_start = now
+
+    async def run(self, end: float) -> None:
+        loop = asyncio.get_running_loop()
+        while True:
+            nxt = (int(time.time() // 3600) + 1) * 3600
+            if nxt >= end - 60:
+                return
+            await asyncio.sleep(max(0.0, nxt - time.time()))
+            await loop.run_in_executor(None, self.flush, time.time())
 
 
 def save_run(summary: dict, positions: list[Position]) -> dict:
@@ -737,6 +796,15 @@ def main() -> int:
     start = time.time()
     sniper = PaperSniper(sol_usd, start)
     log.info("SOL $%.2f, fake bet %.4f SOL, watching %.0f min", sol_usd, sniper.bet_sol, WATCH_MINUTES)
+    if os.environ.get("SNIPER_HOURLY") and not os.environ.get("SNIPER_QUIET") and WATCH_MINUTES >= 60:
+        reporter = HourlyReporter(sniper, os.environ.get("GITHUB_RUN_ID", "local"),
+                                  send=bool(os.environ.get("TELEGRAM_BOT_TOKEN")))
+        end = start + WATCH_MINUTES * 60
+        asyncio.run(watch(sniper, end, extra=(reporter.run(end),)))
+        sniper.close_all(time.time())
+        reporter.flush(time.time())
+        log.info("summary: %s", json.dumps(sniper.summary()))
+        return 0
     asyncio.run(watch(sniper, start + WATCH_MINUTES * 60))
     sniper.close_all(time.time())
     summary = sniper.summary()

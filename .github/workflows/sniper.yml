@@ -1,63 +1,75 @@
-# Paper sniper: watches pump.fun launches for an hour a day with FAKE money and
-# sends the results to Telegram. Nothing is ever bought. No Helius credits used.
-# Runs daily at 17:05 UTC (11:05 AM Chicago) until SNIPER_LAST_DAY, then stops by itself.
-# To run it now: Actions tab -> "Paper sniper" -> "Run workflow".
+# Paper sniper: watches pump.fun launches around the clock with FAKE money.
+# Nothing is ever bought. No Helius credits used.
+# Each run watches ~5h40m (GitHub's limit is 6h) and starts the next run when
+# it ends, so it runs non-stop until SNIPER_LAST_DAY. Every hour it sends a
+# Telegram update and saves each fake trade (with Chicago day and hour) plus
+# FINDINGS.md to the bot-data branch.
+# To start it by hand: Actions tab -> "Paper sniper" -> "Run workflow".
 name: Paper sniper
 
 on:
   schedule:
-    - cron: "5 17 * * *"
+    - cron: "41 */6 * * *"   # backup, in case a run ever fails to start the next one
   workflow_dispatch:
     inputs:
       minutes:
         description: "Minutes to watch"
-        default: "60"
+        default: "340"
       quiet:
-        description: "Don't send to Telegram (for check runs)"
+        description: "Check run: no Telegram, no records, doesn't start the next run"
         type: boolean
         default: false
 
 permissions:
-  contents: read
+  contents: write    # to save records on the bot-data branch
+  actions: write     # to start the next run
 
 concurrency:
   group: paper-sniper
   cancel-in-progress: false
 
+env:
+  SNIPER_LAST_DAY: "2026-12-25"
+
 jobs:
   snipe:
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt
+      - run: |
+          echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          pip install -r requirements.txt
       # Only read from the ranker's saved state (for the Telegram chat ID).
       - uses: actions/cache/restore@v4
         with:
           path: state
           key: state-none
           restore-keys: state-
-      - uses: actions/cache/restore@v4
-        with:
-          path: sniper_state
-          key: sniper-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: sniper-
       - name: Paper sniper
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.TELEGRAM_BOT }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          SNIPER_WATCH_MINUTES: ${{ inputs.minutes || '60' }}
-          SNIPER_LAST_DAY: "2026-12-25"
-          SNIPER_FIRST_DAY: "2026-12-12"   # week 2-3: only the setup that won in week 1
+          GH_TOKEN: ${{ github.token }}
+          SNIPER_WATCH_MINUTES: ${{ inputs.minutes || '340' }}
+          SNIPER_HOURLY: "1"
+          SNIPER_FIRST_DAY: "2026-12-12"   # weeks 2-3: only the setup that won in week 1
           SNIPER_ONLY: "filtered:trail"
           SNIPER_QUIET: ${{ inputs.quiet && '1' || '' }}
         run: python -m ranker.sniper
-      - uses: actions/cache/save@v4
-        if: always()
-        with:
-          path: sniper_state
-          key: sniper-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Start the next run
+        if: always() && !inputs.quiet && (inputs.minutes || '340') >= 300
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          today=$(date -u +%F)
+          if [[ "$today" > "$SNIPER_LAST_DAY" ]]; then echo "Paper test is over."; exit 0; fi
+          # A run that died early doesn't restart itself (no crash loops); the 6-hour backup will.
+          if (( $(date +%s) - STARTED < 3600 )); then echo "::warning::Run ended early, not chaining."; exit 0; fi
+          curl -sf -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/sniper.yml/dispatches" \
+            -d '{"ref":"main","inputs":{"minutes":"340"}}' && echo "Next run started."
