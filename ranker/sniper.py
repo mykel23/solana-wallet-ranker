@@ -33,7 +33,9 @@ import requests
 log = logging.getLogger("sniper")
 
 FEED = "wss://pumpportal.fun/api/data"      # launches + graduations (free)
-TRADES_RPC = os.environ.get("SNIPER_TRADES_WS", "wss://api.mainnet-beta.solana.com")  # free public node
+# Two free public nodes stream the same trades; whichever is up fills the other's gaps.
+TRADES_RPCS = os.environ.get(
+    "SNIPER_TRADES_WS", "wss://api.mainnet-beta.solana.com,wss://solana-rpc.publicnode.com").split(",")
 PUMP_PROGRAM = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"
 TRADE_EVENT = bytes.fromhex("bddb7fd34ee661ee")   # pump.fun's TradeEvent tag in program logs
 DEXSCREENER = "https://api.dexscreener.com/tokens/v1/solana/"   # graduated coins' prices
@@ -71,6 +73,14 @@ EXIT_RULES = {
     "quick": {"label": "Quick +30% / -20% / 3 min", "stop": 0.2, "tp": 0.3, "tp_part": 1.0,
               "max_hold_s": 180},
 }
+
+# SNIPER_ONLY="filtered:trail" limits the run to one entry and one exit rule.
+_only = os.environ.get("SNIPER_ONLY", "").strip()
+if _only:
+    _e, _, _x = _only.partition(":")
+    STRATEGIES = {k: v for k, v in STRATEGIES.items() if k in _e.split("+")}
+    EXIT_RULES = {k: v for k, v in EXIT_RULES.items() if k in _x.split("+")} if _x else EXIT_RULES
+
 PEAK_WATCH_S = 600               # follow sampled launches 10 min to find their top
 
 BLIND_SAMPLE = 0.5               # blind wallet tries 1 in 2 launches
@@ -268,9 +278,11 @@ class PaperSniper:
         coin.price = coin.launch_price
         if coin.dev and dev_buy:
             coin.holdings[coin.dev] = dev_buy
-        coin.wanted.add("filtered")
+        if "filtered" in STRATEGIES:
+            coin.wanted.add("filtered")
         if self.rng.random() < BLIND_SAMPLE:
-            coin.wanted.add("blind")
+            if "blind" in STRATEGIES:
+                coin.wanted.add("blind")
             coin.track_until = now + PEAK_WATCH_S
             coin.peak_price, coin.peak_at = coin.launch_price or 0.0, now
         self.coins[mint] = coin
@@ -325,7 +337,8 @@ class PaperSniper:
         coin.graduated_at = now
         coin.price = None            # curve price no longer counts; wait for a PumpSwap trade
         coin.pool = "pump-amm"
-        coin.wanted.add("graduated")
+        if "graduated" in STRATEGIES:
+            coin.wanted.add("graduated")
 
     # --------------------------------------------------------------- clock
     def tick(self, now: float) -> None:
@@ -541,15 +554,31 @@ async def watch_launches(sniper: PaperSniper, end: float) -> None:
             await asyncio.sleep(3)
 
 
-async def watch_trades(sniper: PaperSniper, end: float) -> None:
+_seen: dict[str, None] = {}
+
+
+def first_time(sig: str) -> bool:
+    """True the first time a transaction shows up (it can come from both nodes)."""
+    if not sig or sig in _seen:
+        return not sig
+    _seen[sig] = None
+    if len(_seen) > 200_000:
+        for old in list(_seen)[:100_000]:
+            del _seen[old]
+    return True
+
+
+async def watch_trades(sniper: PaperSniper, end: float, url: str) -> None:
     """Every pump.fun bonding-curve trade, read from the program's logs."""
     import websockets
+
+    host = url.split("/")[2]
 
     sub = {"jsonrpc": "2.0", "id": 1, "method": "logsSubscribe",
            "params": [{"mentions": [PUMP_PROGRAM]}, {"commitment": "processed"}]}
     while time.time() < end:
         try:
-            async with websockets.connect(TRADES_RPC, ping_interval=20, max_size=2**23) as ws:
+            async with websockets.connect(url, ping_interval=20, max_size=2**23) as ws:
                 await ws.send(json.dumps(sub))
                 while time.time() < end:
                     try:
@@ -562,14 +591,15 @@ async def watch_trades(sniper: PaperSniper, end: float) -> None:
                             log.warning("trade feed: %s", json.dumps(msg)[:300])
                         continue
                     sniper.stats["trade_txs"] = sniper.stats.get("trade_txs", 0) + 1
-                    if value.get("err"):
+                    if value.get("err") or not first_time(value.get("signature", "")):
                         continue
                     now = time.time()
                     for t in parse_trade_logs(value.get("logs") or []):
                         sniper.on_message(t, now)
         except Exception as exc:  # noqa: BLE001
-            sniper.stats["trade_feed_drops"] = sniper.stats.get("trade_feed_drops", 0) + 1
-            log.warning("trade feed dropped (%s), reconnecting", type(exc).__name__)
+            drops = sniper.stats.setdefault("feed_drops", {})
+            drops[host] = drops.get(host, 0) + 1
+            log.warning("trade feed %s dropped (%s), reconnecting", host, type(exc).__name__)
             await asyncio.sleep(0.5)
 
 
@@ -618,7 +648,8 @@ async def ticker(sniper: PaperSniper, end: float) -> None:
 
 
 async def watch(sniper: PaperSniper, end: float) -> None:
-    await asyncio.gather(watch_launches(sniper, end), watch_trades(sniper, end),
+    await asyncio.gather(watch_launches(sniper, end),
+                         *(watch_trades(sniper, end, u.strip()) for u in TRADES_RPCS if u.strip()),
                          watch_graduated(sniper, end), ticker(sniper, end))
 
 
@@ -637,7 +668,10 @@ def save_run(summary: dict, positions: list[Position]) -> dict:
     totals: dict = {}
     peaks: list[dict] = []
     runs = 0
+    first = os.environ.get("SNIPER_FIRST_DAY", "")
     for f in sorted(STATE.glob("run-*.json")):
+        if first and f.name[4:14] < first:
+            continue
         try:
             s = json.loads(f.read_text())["summary"]
         except (OSError, ValueError, KeyError):
@@ -686,8 +720,9 @@ def report(summary: dict, totals: dict, minutes: float) -> str:
         lines.append(f"Top reasons the checks said no: {top}.")
     if st["graduated_no_price"]:
         lines.append(f"{st['graduated_no_price']} graduated coins had no price feed, so they were skipped.")
-    if st.get("trade_feed_drops"):
-        lines.append(f"The free price feed dropped {st['trade_feed_drops']} times (reconnected within ~1s each time).")
+    if st.get("feed_drops"):
+        d = ", ".join(f"{h.split('.')[-2]} {n}" for h, n in st["feed_drops"].items())
+        lines.append(f"Price feed drops this hour ({d}). Two feeds run side by side, so one covers for the other.")
     lines += ["", "<i>Fake money only. Buys land 1.5s and sells 2s after the signal, with pump.fun fees, network fees and 1% slippage each way.</i>"]
     return "\n".join(lines)
 

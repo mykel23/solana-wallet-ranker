@@ -172,3 +172,8 @@ def test_buy_delay_fills_at_later_price():
     s.tick(1003.5)
     p = next(p for p in s.open if p.rule == "2x")
     assert abs(p.entry_price - 45 / SUPPLY * 1.01) < 1e-15
+
+
+def test_same_transaction_from_two_feeds_counts_once():
+    assert sniper.first_time("sigX") is True
+    assert sniper.first_time("sigX") is False

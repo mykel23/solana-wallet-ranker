@@ -51,7 +51,9 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.TELEGRAM_BOT }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           SNIPER_WATCH_MINUTES: ${{ inputs.minutes || '60' }}
-          SNIPER_LAST_DAY: "2026-12-11"
+          SNIPER_LAST_DAY: "2026-12-25"
+          SNIPER_FIRST_DAY: "2026-12-12"   # week 2-3: only the setup that won in week 1
+          SNIPER_ONLY: "filtered:trail"
           SNIPER_QUIET: ${{ inputs.quiet && '1' || '' }}
         run: python -m ranker.sniper
       - uses: actions/cache/save@v4
