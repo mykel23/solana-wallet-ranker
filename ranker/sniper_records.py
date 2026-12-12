@@ -89,7 +89,7 @@ def findings(trades: list[dict], hours: list[dict], now: float) -> str:
              "Buys land 1.5s and sells 2s after the signal; pump.fun fees, network fees and 1% slippage each way.",
              f"Updated {chi(now).strftime('%a %b %d, %I:%M %p')} Chicago time. Every trade is in trades.csv,"
              " every hour in hours.csv.", "",
-             f"**Total:** {n} buys over {watched:.0f} hours watched, {money(pnl)}"
+             f"**Total:** {n} buys over {watched:.1f} hours watched, {money(pnl)}"
              + (f" ({money(pnl / n)} per buy, {100 * wins / n:.0f}% winners)" if n else ""), ""]
 
     def table(title, by, watched_by, order, label):
