@@ -2,16 +2,16 @@
 
 Fake $5 buys of new pump.fun coins that pass the safety checks, sold with a 30% trailing stop.
 Buys land 1.5s and sells 2s after the signal; pump.fun fees, network fees and 1% slippage each way.
-Updated Sun Dec 13, 11:00 AM Chicago time. Every trade is in trades.csv, every hour in hours.csv.
+Updated Sun Dec 13, 12:00 PM Chicago time. Every trade is in trades.csv, every hour in hours.csv.
 
-**Total:** 1696 buys over 23.2 hours watched, -$389.06 (-$0.23 per buy, 24% winners)
+**Total:** 1777 buys over 24.2 hours watched, -$419.76 (-$0.24 per buy, 24% winners)
 
 ## By day of week (Chicago)
 
 | | Hours watched | Buys | Profit | Per buy | Winners |
 |---|---|---|---|---|---|
 | Saturday | 12.2 | 1017 | -$300.13 | -$0.30 | 23% |
-| Sunday | 11.0 | 679 | -$88.94 | -$0.13 | 26% |
+| Sunday | 12.0 | 760 | -$119.64 | -$0.16 | 26% |
 
 ## By hour of day (Chicago, hour the coin was bought)
 
@@ -27,8 +27,8 @@ Updated Sun Dec 13, 11:00 AM Chicago time. Every trade is in trades.csv, every h
 | 7 AM | 1.0 | 86 | -$11.33 | -$0.13 | 27% |
 | 8 AM | 1.0 | 58 | -$1.84 | -$0.03 | 17% |
 | 9 AM | 1.0 | 66 | +$21.02 | +$0.32 | 27% |
-| 10 AM | 1.0 | 52 | -$23.38 | -$0.45 | 25% |
-| 11 AM | 0.3 | 21 | -$16.94 | -$0.81 | 10% |
+| 10 AM | 1.0 | 54 | -$22.57 | -$0.42 | 26% |
+| 11 AM | 1.3 | 100 | -$48.45 | -$0.48 | 21% |
 | 12 PM | 1.0 | 84 | -$35.56 | -$0.42 | 18% |
 | 1 PM | 1.0 | 66 | -$24.97 | -$0.38 | 24% |
 | 2 PM | 1.0 | 82 | -$26.26 | -$0.32 | 18% |
@@ -47,9 +47,9 @@ Updated Sun Dec 13, 11:00 AM Chicago time. Every trade is in trades.csv, every h
 | | Hours watched | Buys | Profit | Per buy | Winners |
 |---|---|---|---|---|---|
 | 2026-12-12 | 12.2 | 1017 | -$300.13 | -$0.30 | 23% |
-| 2026-12-13 | 11.0 | 679 | -$88.94 | -$0.13 | 26% |
+| 2026-12-13 | 12.0 | 760 | -$119.64 | -$0.16 | 26% |
 
 **Best hours so far** (at least 10 buys): 4 AM (+$1.66/buy), 9 PM (+$0.36/buy), 9 AM (+$0.32/buy)
-**Worst hours so far:** 6 PM (-$0.84/buy), 11 AM (-$0.81/buy), 3 PM (-$0.60/buy)
+**Worst hours so far:** 6 PM (-$0.84/buy), 3 PM (-$0.60/buy), 2 AM (-$0.59/buy)
 
 _Fake money only. Small samples can look like patterns by luck: trust an hour or day only once it has many buys over several weeks._
