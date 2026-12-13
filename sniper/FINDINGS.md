@@ -2,16 +2,16 @@
 
 Fake $5 buys of new pump.fun coins that pass the safety checks, sold with a 30% trailing stop.
 Buys land 1.5s and sells 2s after the signal; pump.fun fees, network fees and 1% slippage each way.
-Updated Sun Dec 13, 10:00 AM Chicago time. Every trade is in trades.csv, every hour in hours.csv.
+Updated Sun Dec 13, 10:26 AM Chicago time. Every trade is in trades.csv, every hour in hours.csv.
 
-**Total:** 1642 buys over 22.2 hours watched, -$365.34 (-$0.22 per buy, 24% winners)
+**Total:** 1666 buys over 22.7 hours watched, -$357.17 (-$0.21 per buy, 24% winners)
 
 ## By day of week (Chicago)
 
 | | Hours watched | Buys | Profit | Per buy | Winners |
 |---|---|---|---|---|---|
 | Saturday | 12.2 | 1017 | -$300.13 | -$0.30 | 23% |
-| Sunday | 10.0 | 625 | -$65.22 | -$0.10 | 26% |
+| Sunday | 10.4 | 649 | -$57.04 | -$0.09 | 26% |
 
 ## By hour of day (Chicago, hour the coin was bought)
 
@@ -26,7 +26,8 @@ Updated Sun Dec 13, 10:00 AM Chicago time. Every trade is in trades.csv, every h
 | 6 AM | 1.0 | 85 | -$26.88 | -$0.32 | 26% |
 | 7 AM | 1.0 | 86 | -$11.33 | -$0.13 | 27% |
 | 8 AM | 1.0 | 58 | -$1.84 | -$0.03 | 17% |
-| 9 AM | 1.0 | 64 | +$21.35 | +$0.33 | 28% |
+| 9 AM | 1.0 | 66 | +$21.02 | +$0.32 | 27% |
+| 10 AM | 0.4 | 22 | +$8.52 | +$0.39 | 36% |
 | 11 AM | 0.3 | 21 | -$16.94 | -$0.81 | 10% |
 | 12 PM | 1.0 | 84 | -$35.56 | -$0.42 | 18% |
 | 1 PM | 1.0 | 66 | -$24.97 | -$0.38 | 24% |
@@ -46,9 +47,9 @@ Updated Sun Dec 13, 10:00 AM Chicago time. Every trade is in trades.csv, every h
 | | Hours watched | Buys | Profit | Per buy | Winners |
 |---|---|---|---|---|---|
 | 2026-12-12 | 12.2 | 1017 | -$300.13 | -$0.30 | 23% |
-| 2026-12-13 | 10.0 | 625 | -$65.22 | -$0.10 | 26% |
+| 2026-12-13 | 10.4 | 649 | -$57.04 | -$0.09 | 26% |
 
-**Best hours so far** (at least 10 buys): 4 AM (+$1.66/buy), 9 PM (+$0.36/buy), 9 AM (+$0.33/buy)
+**Best hours so far** (at least 10 buys): 4 AM (+$1.66/buy), 10 AM (+$0.39/buy), 9 PM (+$0.36/buy)
 **Worst hours so far:** 6 PM (-$0.84/buy), 11 AM (-$0.81/buy), 3 PM (-$0.60/buy)
 
 _Fake money only. Small samples can look like patterns by luck: trust an hour or day only once it has many buys over several weeks._
