@@ -2,15 +2,15 @@
 
 Fake $5 buys of new pump.fun coins that pass the safety checks, sold with a 30% trailing stop.
 Buys land 1.5s and sells 2s after the signal; pump.fun fees, network fees and 1% slippage each way.
-Updated Mon Dec 14, 09:00 AM Chicago time. Every trade is in trades.csv, every hour in hours.csv.
+Updated Mon Dec 14, 09:08 AM Chicago time. Every trade is in trades.csv, every hour in hours.csv.
 
-**Total:** 3210 buys over 45.2 hours watched, -$944.65 (-$0.29 per buy, 23% winners)
+**Total:** 3211 buys over 45.4 hours watched, -$944.85 (-$0.29 per buy, 23% winners)
 
 ## By day of week (Chicago)
 
 | | Hours watched | Buys | Profit | Per buy | Winners |
 |---|---|---|---|---|---|
-| Monday | 9.0 | 403 | -$89.46 | -$0.22 | 19% |
+| Monday | 9.1 | 404 | -$89.67 | -$0.22 | 19% |
 | Saturday | 12.2 | 1017 | -$300.13 | -$0.30 | 23% |
 | Sunday | 24.0 | 1790 | -$555.06 | -$0.31 | 24% |
 
@@ -26,8 +26,8 @@ Updated Mon Dec 14, 09:00 AM Chicago time. Every trade is in trades.csv, every h
 | 5 AM | 2.0 | 147 | +$30.74 | +$0.21 | 29% |
 | 6 AM | 2.0 | 138 | -$13.34 | -$0.10 | 28% |
 | 7 AM | 2.0 | 172 | -$76.34 | -$0.44 | 19% |
-| 8 AM | 2.0 | 125 | +$6.17 | +$0.05 | 20% |
-| 9 AM | 1.0 | 66 | +$21.02 | +$0.32 | 27% |
+| 8 AM | 2.0 | 126 | +$5.96 | +$0.05 | 20% |
+| 9 AM | 1.1 | 66 | +$21.02 | +$0.32 | 27% |
 | 10 AM | 1.0 | 54 | -$22.57 | -$0.42 | 26% |
 | 11 AM | 1.3 | 103 | -$49.13 | -$0.48 | 21% |
 | 12 PM | 2.0 | 190 | -$81.31 | -$0.43 | 21% |
@@ -49,7 +49,7 @@ Updated Mon Dec 14, 09:00 AM Chicago time. Every trade is in trades.csv, every h
 |---|---|---|---|---|---|
 | 2026-12-12 | 12.2 | 1017 | -$300.13 | -$0.30 | 23% |
 | 2026-12-13 | 24.0 | 1790 | -$555.06 | -$0.31 | 24% |
-| 2026-12-14 | 9.0 | 403 | -$89.46 | -$0.22 | 19% |
+| 2026-12-14 | 9.1 | 404 | -$89.67 | -$0.22 | 19% |
 
 **Best hours so far** (at least 10 buys): 4 AM (+$0.33/buy), 9 AM (+$0.32/buy), 5 AM (+$0.21/buy)
 **Worst hours so far:** 2 AM (-$0.69/buy), 11 PM (-$0.66/buy), 2 PM (-$0.53/buy)
