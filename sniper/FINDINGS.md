@@ -2,16 +2,16 @@
 
 Fake $5 buys of new pump.fun coins that pass the safety checks, sold with a 30% trailing stop.
 Buys land 1.5s and sells 2s after the signal; pump.fun fees, network fees and 1% slippage each way.
-Updated Sun Dec 13, 09:00 PM Chicago time. Every trade is in trades.csv, every hour in hours.csv.
+Updated Sun Dec 13, 09:47 PM Chicago time. Every trade is in trades.csv, every hour in hours.csv.
 
-**Total:** 2676 buys over 33.2 hours watched, -$747.27 (-$0.28 per buy, 24% winners)
+**Total:** 2726 buys over 34.0 hours watched, -$751.83 (-$0.28 per buy, 24% winners)
 
 ## By day of week (Chicago)
 
 | | Hours watched | Buys | Profit | Per buy | Winners |
 |---|---|---|---|---|---|
 | Saturday | 12.2 | 1017 | -$300.13 | -$0.30 | 23% |
-| Sunday | 21.0 | 1659 | -$447.14 | -$0.27 | 25% |
+| Sunday | 21.8 | 1709 | -$451.70 | -$0.26 | 25% |
 
 ## By hour of day (Chicago, hour the coin was bought)
 
@@ -38,7 +38,7 @@ Updated Sun Dec 13, 09:00 PM Chicago time. Every trade is in trades.csv, every h
 | 6 PM | 2.0 | 165 | -$60.44 | -$0.37 | 21% |
 | 7 PM | 2.0 | 166 | -$62.78 | -$0.38 | 28% |
 | 8 PM | 2.0 | 209 | -$89.49 | -$0.43 | 25% |
-| 9 PM | 1.0 | 105 | +$38.04 | +$0.36 | 19% |
+| 9 PM | 1.8 | 155 | +$33.48 | +$0.22 | 21% |
 | 10 PM | 1.0 | 65 | -$6.25 | -$0.10 | 25% |
 | 11 PM | 1.0 | 56 | -$15.14 | -$0.27 | 21% |
 
@@ -47,9 +47,9 @@ Updated Sun Dec 13, 09:00 PM Chicago time. Every trade is in trades.csv, every h
 | | Hours watched | Buys | Profit | Per buy | Winners |
 |---|---|---|---|---|---|
 | 2026-12-12 | 12.2 | 1017 | -$300.13 | -$0.30 | 23% |
-| 2026-12-13 | 21.0 | 1659 | -$447.14 | -$0.27 | 25% |
+| 2026-12-13 | 21.8 | 1709 | -$451.70 | -$0.26 | 25% |
 
-**Best hours so far** (at least 10 buys): 4 AM (+$1.66/buy), 9 PM (+$0.36/buy), 9 AM (+$0.32/buy)
+**Best hours so far** (at least 10 buys): 4 AM (+$1.66/buy), 9 AM (+$0.32/buy), 9 PM (+$0.22/buy)
 **Worst hours so far:** 2 AM (-$0.59/buy), 2 PM (-$0.53/buy), 11 AM (-$0.48/buy)
 
 _Fake money only. Small samples can look like patterns by luck: trust an hour or day only once it has many buys over several weeks._
