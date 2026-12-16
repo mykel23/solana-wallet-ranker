@@ -2,9 +2,9 @@
 
 Fake $5 buys of new pump.fun coins that pass the safety checks, sold with a 30% trailing stop.
 Buys land 1.5s and sells 2s after the signal; pump.fun fees, network fees and 1% slippage each way.
-Updated Wed Dec 16, 03:00 PM Chicago time. Every trade is in trades.csv, every hour in hours.csv.
+Updated Wed Dec 16, 04:00 PM Chicago time. Every trade is in trades.csv, every hour in hours.csv.
 
-**Total:** 8263 buys over 99.2 hours watched, -$2,856.17 (-$0.35 per buy, 23% winners)
+**Total:** 8393 buys over 100.2 hours watched, -$2,865.06 (-$0.34 per buy, 23% winners)
 
 ## By day of week (Chicago)
 
@@ -12,7 +12,7 @@ Updated Wed Dec 16, 03:00 PM Chicago time. Every trade is in trades.csv, every h
 |---|---|---|---|---|---|
 | Monday | 24.0 | 1583 | -$617.01 | -$0.39 | 21% |
 | Tuesday | 24.0 | 2640 | -$984.09 | -$0.37 | 25% |
-| Wednesday | 15.0 | 1233 | -$399.88 | -$0.32 | 23% |
+| Wednesday | 16.0 | 1363 | -$408.77 | -$0.30 | 23% |
 | Saturday | 12.2 | 1017 | -$300.13 | -$0.30 | 23% |
 | Sunday | 24.0 | 1790 | -$555.06 | -$0.31 | 24% |
 
@@ -34,8 +34,8 @@ Updated Wed Dec 16, 03:00 PM Chicago time. Every trade is in trades.csv, every h
 | 11 AM | 4.3 | 441 | -$143.29 | -$0.32 | 18% |
 | 12 PM | 5.0 | 528 | -$368.55 | -$0.70 | 21% |
 | 1 PM | 5.0 | 534 | -$186.17 | -$0.35 | 25% |
-| 2 PM | 5.0 | 670 | -$474.78 | -$0.71 | 21% |
-| 3 PM | 4.0 | 471 | -$95.35 | -$0.20 | 24% |
+| 2 PM | 5.0 | 672 | -$475.57 | -$0.71 | 21% |
+| 3 PM | 5.0 | 599 | -$103.44 | -$0.17 | 26% |
 | 4 PM | 4.0 | 570 | -$222.50 | -$0.39 | 28% |
 | 5 PM | 4.0 | 490 | -$238.58 | -$0.49 | 23% |
 | 6 PM | 4.0 | 407 | -$150.19 | -$0.37 | 25% |
@@ -53,7 +53,7 @@ Updated Wed Dec 16, 03:00 PM Chicago time. Every trade is in trades.csv, every h
 | 2026-12-13 | 24.0 | 1790 | -$555.06 | -$0.31 | 24% |
 | 2026-12-14 | 24.0 | 1583 | -$617.01 | -$0.39 | 21% |
 | 2026-12-15 | 24.0 | 2640 | -$984.09 | -$0.37 | 25% |
-| 2026-12-16 | 15.0 | 1233 | -$399.88 | -$0.32 | 23% |
+| 2026-12-16 | 16.0 | 1363 | -$408.77 | -$0.30 | 23% |
 
 **Best hours so far** (at least 10 buys): 5 AM (+$0.26/buy), 8 AM (+$0.25/buy), 1 AM (-$0.05/buy)
 **Worst hours so far:** 2 PM (-$0.71/buy), 12 PM (-$0.70/buy), 11 PM (-$0.61/buy)
